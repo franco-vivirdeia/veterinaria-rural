@@ -11,7 +11,8 @@ export default function Urgencias() {
   const me = useMe();
   const [estId, setEstId] = useState('e11');
   const [when, setWhen] = useState('2026-12-08T15:30');
-  const [vetId, setVetId] = useState('vet1');
+  const [vetPick, setVetId] = useState('');
+  const vetId = vetPick || s.people.find((p) => p.role === 'vet')?.id || '';
   const [out, setOut] = useState<Out | null>(null);
   const t = task(s, 't1');
   const start = at(when);

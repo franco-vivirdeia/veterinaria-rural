@@ -21,7 +21,7 @@ export function SiteFooter() {
           </p>
         </div>
         <div className="p-4 sm:p-6 md:col-span-3">
-          <p className="text-lg leading-7">Demo con datos de ejemplo guardados en este navegador.</p>
+          <p className="text-lg leading-7">Los datos se guardan en la base de la veterinaria.</p>
           <div className="mt-4">
             <ResetDemoButton />
           </div>

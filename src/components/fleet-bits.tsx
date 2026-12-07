@@ -9,7 +9,7 @@ import type { Role, State, Trip, TripStatus } from '@/lib/fleet/types';
 export function RoleGate({ roles, children, what }: { roles: Role[]; children: ReactNode; what: string }) {
   const me = useMe();
   if (roles.includes(me.role)) return <>{children}</>;
-  return <Banner tone="warn">{what} es para {roles.map((r) => (r === 'admin' ? 'Administración' : r === 'vet' ? 'Veterinarios' : 'Mostrador')).join(' y ')}. Estás como {me.name}: cambiá de persona arriba, en «Ingresar como…».</Banner>;
+  return <Banner tone="warn">{what} es para {roles.map((r) => (r === 'admin' ? 'Administración' : r === 'vet' ? 'Veterinarios' : 'Mostrador')).join(' y ')}. Ingresaste como {me.name}.</Banner>;
 }
 
 const tone: Record<TripStatus, 'ok' | 'neutral' | 'earth' | 'danger'> = {

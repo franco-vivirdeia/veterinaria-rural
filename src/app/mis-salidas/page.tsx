@@ -10,7 +10,7 @@ export default function MisSalidas() {
   const s = useFleet();
   const me = useMe();
   const vets = s.people.filter((p) => p.role === 'vet');
-  const [who, setWho] = useState('vet1');
+  const [who, setWho] = useState(vets[0]?.id ?? '');
   const owner = me.role === 'vet' ? me.id : who;
   const [open, setOpen] = useState<string | null>(null);
   const [f, setF] = useState({ km: '', l: '', amount: '', notes: '' });

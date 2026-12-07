@@ -4,12 +4,14 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 
 import { site } from '@/lib/site';
-import { useMe } from '@/lib/fleet/store';
+import { useAuth, useMe } from '@/lib/fleet/store';
 
 // Navegación filtrada por rol. En el celular es una barra horizontal con scroll; en pantallas anchas, una grilla que baja de renglón.
 export function RoleNav() {
   const me = useMe();
+  const a = useAuth();
   const path = usePathname();
+  if (a.status !== 'ready') return null;
   const links = site.nav.filter((l) => l.roles.includes(me.role));
   return (
     <nav aria-label="Secciones" className="border-t-4 border-line bg-bone">

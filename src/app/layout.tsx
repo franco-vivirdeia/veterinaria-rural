@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 
 import { Roboto, Roboto_Slab } from 'next/font/google';
 
+import { FleetBoot } from '@/components/fleet-boot';
 import { DevBanner } from '@/components/dev-banner';
 import { SiteFooter } from '@/components/site-footer';
 import { SiteHeader } from '@/components/site-header';
@@ -45,7 +46,9 @@ export default function RootLayout({ children }: { children: ReactNode }) {
         </a>
         <SiteHeader />
         <div className="flex-1" id="contenido" tabIndex={-1}>
-          {children}
+          <FleetBoot apiKey={process.env.SUPABASE_PUBLISHABLE_KEY ?? ''} url={process.env.SUPABASE_URL ?? ''}>
+            {children}
+          </FleetBoot>
         </div>
         <SiteFooter />
         <DevBanner />

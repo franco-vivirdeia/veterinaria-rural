@@ -83,7 +83,7 @@ export default function Home() {
             </p>
             <div className="mt-6">
               <a className={`${button.primary} ${button.large}`} href="#ingresar">
-                Ingresar como…
+                Ingresar
               </a>
             </div>
           </div>
@@ -130,7 +130,7 @@ export default function Home() {
                 </tbody>
               </table>
               <p className="border-t-2 border-line px-3 py-2 text-sm leading-5">
-                Aviso: service próximo. No sale: service vencido o camino bloqueado. Datos de ejemplo.
+                Aviso: service próximo. No sale: service vencido o camino bloqueado.
               </p>
             </div>
           </div>
@@ -148,10 +148,10 @@ export default function Home() {
         <div className="mx-auto max-w-7xl px-4 sm:px-6">
           <div className="flex flex-wrap items-end justify-between gap-4">
             <h2 className="font-display text-4xl font-black leading-none text-line sm:text-6xl">
-              Ingresar como…
+              Ingresar
             </h2>
             <p className="max-w-md text-lg leading-7">
-              Es simulado, sin contraseña. Después podés cambiar de persona desde el encabezado.
+              Con tu email y tu contraseña. Cada rol ve solo lo que le corresponde.
             </p>
           </div>
           <div className="mt-8">
@@ -224,7 +224,7 @@ export default function Home() {
               <div className="border-t-4 border-line p-5 sm:p-6">
                 <dt className="font-display text-xl font-bold text-line">Esta herramienta</dt>
                 <dd className="mt-2 text-lg leading-7">
-                  Etapa 1: solo la parte visual, con datos de ejemplo. Mirá qué viene después en la{' '}
+                  Etapa 3: ingreso real y datos guardados en la base. Mirá qué viene después en la{' '}
                   <Link
                     className="font-bold text-brand underline decoration-4 underline-offset-4 hover:bg-brand hover:text-white"
                     href="/etapas"

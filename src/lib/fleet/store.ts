@@ -5,46 +5,117 @@ import { useSyncExternalStore } from 'react';
 import {
   ACTIVE, DAYS, H, NOW, dayKey, est, estKm, evaluate, fmtDT, freeze, hashOf, monthKey, person, planUrgent, spans, task, veh,
 } from './engine';
+import { emptyState, loadAll, persist } from './db';
 import { seedState } from './seed';
-import type { Config, Draft, Maintenance, Reason, State, Trip, Vehicle, Equipment, Establishment, Proposal, PlanChange } from './types';
+import { initSupabase, sb } from './supabase';
+import type { Config, Draft, Maintenance, Person, Reason, State, Trip, Vehicle, Equipment, Establishment, Proposal, PlanChange } from './types';
 
-const KEY = 'vlr-demo-v1';
-const SESSION = 'vlr-session-v1';
-const serverState = seedState();
+// Estado de la flota: se lee de la base al entrar y cada cambio pasa por `command`, que valida con el motor, actualiza la pantalla
+// al instante y guarda en la base lo que cambió (si no se pudo guardar, avisa y vuelve a leer la base).
+const serverState = emptyState();
 let state: State = serverState;
-let loaded = false;
 const subs = new Set<() => void>();
 const emit = () => subs.forEach((f) => f());
-
-function load() {
-  if (loaded || typeof window === 'undefined') return;
-  loaded = true;
-  try {
-    const raw = localStorage.getItem(KEY);
-    if (raw) state = JSON.parse(raw);
-  } catch {}
-}
-function save(next: State) {
-  state = next;
-  try { localStorage.setItem(KEY, JSON.stringify(next)); } catch {}
-  emit();
-}
 const subscribe = (f: () => void) => { subs.add(f); return () => { subs.delete(f); }; };
 export function useFleet(): State {
-  return useSyncExternalStore(subscribe, () => { load(); return state; }, () => serverState);
+  return useSyncExternalStore(subscribe, () => state, () => serverState);
 }
-export const getState = () => { load(); return state; };
-export function resetDemo() { save(seedState()); }
+export const getState = () => state;
 
-let me = 'adm';
-let meLoaded = false;
-const loadMe = () => { if (!meLoaded && typeof window !== 'undefined') { meLoaded = true; me = localStorage.getItem(SESSION) ?? 'adm'; } };
-export function useMe() {
+export type AuthState = { status: 'loading' | 'anon' | 'ready'; userId: string; error: string; notice: string };
+const loadingAuth: AuthState = { status: 'loading', userId: '', error: '', notice: '' };
+let auth: AuthState = loadingAuth;
+const setAuth = (p: Partial<AuthState>) => { auth = { ...auth, ...p }; emit(); };
+export const useAuth = () => useSyncExternalStore(subscribe, () => auth, () => loadingAuth);
+export const clearNotice = () => setAuth({ notice: '' });
+
+const nobody: Person = { id: '', name: '', role: 'mostrador' };
+export function useMe(): Person {
   const s = useFleet();
-  const id = useSyncExternalStore(subscribe, () => { loadMe(); return me; }, () => 'adm');
-  return person(s, id) ?? s.people[0];
+  const a = useAuth();
+  return person(s, a.userId) ?? nobody;
 }
-export function setMe(id: string) { me = id; try { localStorage.setItem(SESSION, id); } catch {} emit(); }
+const meNow = () => person(state, auth.userId) ?? nobody;
+
+async function refresh() {
+  if (!sb() || !auth.userId) return;
+  try { state = await loadAll(); setAuth({ status: 'ready', error: '' }); } catch (e) { setAuth({ error: e instanceof Error ? e.message : 'No se pudo leer la base.' }); }
+}
+let booted = false;
+/** Arranca la conexión: recupera la sesión guardada y lee los datos. */
+export async function bootFleet(url: string, key: string) {
+  if (booted) return;
+  booted = true;
+  const c = initSupabase(url, key);
+  if (!c) { setAuth({ status: 'anon', error: 'Falta configurar la conexión con la base de datos.' }); return; }
+  const { data } = await c.auth.getSession();
+  if (!data.session) { setAuth({ status: 'anon' }); return; }
+  auth = { ...auth, userId: data.session.user.id };
+  try { state = await loadAll(); setAuth({ status: 'ready' }); } catch { auth = { ...auth, userId: '' }; setAuth({ status: 'anon', error: 'No se pudo leer la base. Ingresá de nuevo.' }); }
+  const again = () => { if (document.visibilityState === 'visible') void refresh(); };
+  document.addEventListener('visibilitychange', again);
+  setInterval(again, 60_000);
+}
+export async function signIn(email: string, password: string): Promise<string | null> {
+  const c = sb();
+  if (!c) return 'Falta configurar la conexión con la base de datos.';
+  const { data, error } = await c.auth.signInWithPassword({ email: email.trim().toLowerCase(), password });
+  if (error || !data.user) return 'Email o contraseña incorrectos.';
+  auth = { ...auth, userId: data.user.id };
+  try { state = await loadAll(); } catch (e) {
+    await c.auth.signOut(); auth = { ...auth, userId: '' };
+    return `No se pudieron leer los datos (${e instanceof Error ? e.message : 'error'}).`;
+  }
+  setAuth({ status: 'ready', error: '', notice: '' });
+  return null;
+}
+export async function signOut() {
+  await sb()?.auth.signOut();
+  state = emptyState();
+  setAuth({ status: 'anon', userId: '', notice: '' });
+}
+
+/** Guarda en la base lo que cambió; si falla, avisa y vuelve a leer la base para que la pantalla muestre lo real. */
+function commit(prev: State, next: State) {
+  state = next;
+  emit();
+  void persist(prev, next, meNow()).then(async (err) => {
+    if (!err) return;
+    console.error('No se pudo guardar:', err);
+    await refresh();
+    setAuth({ notice: `No se pudo guardar el cambio (${err}). Se recargaron los datos de la base.` });
+  }).catch(() => setAuth({ notice: 'No se pudo guardar el cambio: sin conexión con la base.' }));
+}
+
+/** Carga las salidas, lluvias, ausencias y demás datos de ejemplo en la base (solo administración, solo si no hay salidas). */
+export function loadDemoData(): Out {
+  const cur = state;
+  if (meNow().role !== 'admin') return { ok: false, message: 'Solo Administración puede cargar los datos de ejemplo.' };
+  if (cur.trips.length) return { ok: false, message: 'Ya hay salidas cargadas: no se pisa nada.' };
+  const d = seedState();
+  const byName = (frag: string) => cur.people.find((p) => p.role === 'vet' && p.name.includes(frag))?.id;
+  const map: Record<string, string | undefined> = {
+    adm: cur.people.find((p) => p.role === 'admin')?.id, mos: cur.people.find((p) => p.role === 'mostrador')?.id,
+    vet1: byName('Ferreyra'), vet2: byName('Benítez'), vet3: byName('Ibarra'),
+  };
+  if (Object.values(map).some((v) => !v)) return { ok: false, message: 'Faltan usuarios de prueba en la base: no se pueden cargar los datos de ejemplo.' };
+  const m = (id: string) => (id in map ? map[id]! : id);
+  const next: State = {
+    ...cur,
+    rains: d.rains.map((r) => ({ ...r, actor: m(r.actor) })),
+    absences: d.absences.map((a) => ({ ...a, vetId: m(a.vetId) })),
+    trips: d.trips.map((t) => ({ ...t, vetId: m(t.vetId), createdBy: m(t.createdBy), commandId: undefined })),
+    closures: d.closures.map((c) => ({ ...c, by: m(c.by) })),
+    adjustments: d.adjustments.map((a) => ({ ...a, createdBy: m(a.createdBy) })),
+    maintLogs: d.maintLogs,
+    proposals: d.proposals.map((p) => ({ ...p, createdBy: m(p.createdBy), decidedBy: p.decidedBy ? m(p.decidedBy) : undefined })),
+    decisions: d.decisions.map((x) => ({ ...x, actor: m(x.actor) })),
+    commands: d.commands.map((c) => ({ ...c, actor: m(c.actor) })),
+    events: d.events,
+  };
+  commit(cur, next);
+  return { ok: true, message: 'Datos de ejemplo cargados en la base.' };
+}
 
 export type Out<T = unknown> = { ok: boolean; message: string; data?: T; reasons?: Reason[]; replay?: boolean };
 type Fn<T> = (s: State) => { ok: boolean; message: string; next?: State; data?: T; reasons?: Reason[]; events?: { entity: string; entityId: string; from: string; to: string; effect: string; reason?: string }[] };
@@ -53,16 +124,16 @@ type Meta = { id?: string; type: string; entity: string; actor: string; expected
 export function command<T = unknown>(m: Meta, fn: Fn<T>): Out<T> {
   const cur = getState();
   const hash = hashOf(m.payload);
-  const id = m.id ?? `cmd-${hash}`;
+  const id = m.id ?? `cmd-${hash}-${Math.floor(Date.now() / 60_000)}`;
   const prev = cur.commands.find((c) => c.id === id && c.status === 'aplicado');
   if (prev) {
     if (prev.hash !== hash) return { ok: false, message: `El id de comando ${id} ya se usó con otros datos: se rechaza sin cambios.` };
     return { ok: true, message: `${prev.message} (Comando repetido: no se duplicó nada.)`, replay: true };
   }
-  const base = { id, type: m.type, entity: m.entity, actor: m.actor, at: NOW, expectedRev: m.expectedRev ?? null, payload: JSON.stringify(m.payload), hash };
+  const base = { id, type: m.type, entity: m.entity, actor: m.actor, at: Date.now(), expectedRev: m.expectedRev ?? null, payload: JSON.stringify(m.payload), hash };
   const reject = (message: string, next?: State, reasons?: Reason[]): Out<T> => {
     const s = next ?? cur;
-    save({ ...s, commands: [...s.commands, { ...base, id: `${id}!${s.commands.length}`, status: 'rechazado', rev: null, message }] });
+    commit(cur, { ...s, commands: [...s.commands, { ...base, id: `${id}!${Date.now().toString(36)}`, status: 'rechazado', rev: null, message }] });
     return { ok: false, message, reasons };
   };
   if (m.expectedRev != null && m.expectedRev !== cur.rev)
@@ -71,16 +142,17 @@ export function command<T = unknown>(m: Meta, fn: Fn<T>): Out<T> {
   if (!r.ok) return reject(r.message, r.next, r.reasons);
   const rev = cur.rev + 1;
   const s = r.next ?? cur;
-  save({
+  commit(cur, {
     ...s, rev,
     commands: [...s.commands, { ...base, status: 'aplicado', rev, message: r.message }],
-    events: [...s.events, ...(r.events ?? []).map((e, i) => ({ ...e, id: `ev-${s.events.length + i + 1}`, commandId: id, at: NOW }))],
+    events: [...s.events, ...(r.events ?? []).map((e, i) => ({ ...e, id: `ev-${Date.now().toString(36)}${i}${Math.random().toString(36).slice(2, 5)}`, commandId: id, at: Date.now() }))],
   });
   return { ok: true, message: r.message, data: r.data };
 }
 
 export const monthClosed = (s: State, month: string) => s.closures.some((c) => c.month === month);
-const nextTripId = (s: State) => `S-${String(s.trips.length + 1).padStart(3, '0')}`;
+const nextTripId = (s: State) => `S-${String(Math.max(0, ...s.trips.map((t) => Number(/^S-(\d+)$/.exec(t.id)?.[1] ?? 0))) + 1).padStart(3, '0')}`;
+const uid = (p: string) => `${p}${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
 const reasonText = (rs: Reason[]) => rs.map((r) => r.text).join(' ');
 const can = (s: State, actor: string, roles: string[]) => roles.includes(person(s, actor)?.role ?? '');
 const NO = (what: string) => ({ ok: false, message: `Tu rol no puede ${what}.` });
@@ -158,7 +230,7 @@ export function addRain(a: { actor: string; partido: string; mm: number }) {
   return command({ type: 'cargar-lluvia', entity: 'Lluvia', actor: a.actor, payload: a }, (s) => {
     if (!can(s, a.actor, ['admin', 'mostrador'])) return NO('cargar lluvia');
     if (!(a.mm > 0)) return { ok: false, message: 'Los milímetros tienen que ser más de 0.' };
-    const id = `r${s.rains.length + 1}`;
+    const id = uid('r');
     return { ok: true, message: `Lluvia de ${a.mm} mm en ${a.partido}: tierra intransitable para 4x2 por ${s.config.rainHours} h.`, next: { ...s, rains: [...s.rains, { id, partido: a.partido, mm: a.mm, at: NOW, actor: a.actor }] },
       events: [{ entity: 'Lluvia', entityId: id, from: '—', to: 'Cargada', effect: `Tierra de ${a.partido} bloqueada para 4x2` }] };
   });
@@ -181,7 +253,7 @@ export function registerMaintenance(a: { actor: string; vehicleId: string; mId: 
     if (!m || !(a.km > 0)) return { ok: false, message: 'Cargá los kilómetros del mantenimiento.' };
     const upd: Maintenance = { ...m, dueKm: m.intervalKm ? a.km + m.intervalKm : m.dueKm, dueDate: m.intervalDays ? NOW + m.intervalDays * 24 * H : m.dueDate };
     return { ok: true, message: `${m.type} registrado: el contador arranca desde ${a.km.toLocaleString('es-AR')} km.`,
-      next: { ...s, maintenances: s.maintenances.map((x) => (x.id === m.id ? upd : x)), maintLogs: [...s.maintLogs, { id: `l${s.maintLogs.length + 1}`, vehicleId: m.vehicleId, type: m.type, date: NOW, km: a.km, cost: a.cost }] },
+      next: { ...s, maintenances: s.maintenances.map((x) => (x.id === m.id ? upd : x)), maintLogs: [...s.maintLogs, { id: uid('l'), vehicleId: m.vehicleId, type: m.type, date: NOW, km: a.km, cost: a.cost }] },
       events: [{ entity: 'Mantenimiento', entityId: m.id, from: 'Vencido o próximo', to: 'Al día', effect: `Nuevo vencimiento: ${upd.dueKm ?? ''} km` }] };
   });
 }
@@ -213,7 +285,7 @@ export function transferEquip(a: { id?: string; actor: string; equipId: string; 
     const q = s.equipment.find((x) => x.id === a.equipId)!;
     const to = veh(s, a.toVehicleId)!;
     const from = equipLocation(s, q.id);
-    const tid = `tr${s.transfers.length + 1}`;
+    const tid = uid('tr');
     const fail = (reason: string) => ({ ok: false, message: `Traslado fallido: ${reason} ${q.name} se queda en ${from ? veh(s, from)!.name : 'el local'}.`,
       next: { ...s, transfers: [...s.transfers, { id: tid, equipId: q.id, fromVehicleId: from, toVehicleId: a.toVehicleId, at: a.day, status: 'Fallido' as const, reason, actor: a.actor, commandId: a.id ?? '' }] } });
     if (q.status !== 'Apto') return fail(`${q.name} está ${q.status}.`);
@@ -233,7 +305,7 @@ export function closeMonth(a: { actor: string; month: string }) {
     if (monthClosed(s, a.month)) return { ok: false, message: 'Ese mes ya está cerrado.' };
     const open = s.trips.filter((t) => monthKey(t.start) === a.month && ['En curso', 'Confirmada', 'Pedida'].includes(t.status) && t.start < NOW);
     if (open.length) return { ok: false, message: `Quedan ${open.length} salidas sin cerrar (${open.map((t) => t.id).join(', ')}).` };
-    return { ok: true, message: `Mes ${a.month} cerrado: solo lectura.`, next: { ...s, closures: [...s.closures, { id: `c${s.closures.length + 1}`, month: a.month, closedAt: NOW, by: a.actor, commandId: `cierre-${a.month}` }] },
+    return { ok: true, message: `Mes ${a.month} cerrado: solo lectura.`, next: { ...s, closures: [...s.closures, { id: uid('c'), month: a.month, closedAt: NOW, by: a.actor, commandId: `cierre-${a.month}` }] },
       events: [{ entity: 'Mes', entityId: a.month, from: 'Abierto', to: 'Cerrado', effect: 'Costos y cobros congelados' }] };
   });
 }
@@ -355,7 +427,7 @@ export function resolveException(a: { actor: string; ex: Exc; action: 'vehiculo'
       change = 'Pasa a Reprogramada';
     }
     return { ok: true, message: `Decisión registrada para ${t.id}.`, next: { ...s, trips: s.trips.map((x) => (x.id === t.id ? nt : x)),
-      decisions: [...s.decisions, { id: `d${s.decisions.length + 1}`, exceptionKey: a.ex.key, tripId: t.id, actor: a.actor, reason: a.reason, change, at: NOW }] },
+      decisions: [...s.decisions, { id: uid('d'), exceptionKey: a.ex.key, tripId: t.id, actor: a.actor, reason: a.reason, change, at: NOW }] },
       events: [{ entity: 'Salida', entityId: t.id, from: t.status, to: nt.status, effect: change, reason: a.reason }] };
   });
 }
