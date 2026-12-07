@@ -1,0 +1,5 @@
+-- Permisos de las tablas para usuarios logueados (la seguridad por rol la hacen las políticas RLS).
+grant usage on schema public to authenticated;
+grant select, insert, update, delete on all tables in schema public to authenticated;
+grant usage, select on all sequences in schema public to authenticated;
+alter default privileges in schema public grant select, insert, update, delete on tables to authenticated;
