@@ -157,36 +157,39 @@ const reasonText = (rs: Reason[]) => rs.map((r) => r.text).join(' ');
 const can = (s: State, actor: string, roles: string[]) => roles.includes(person(s, actor)?.role ?? '');
 const NO = (what: string) => ({ ok: false, message: `Tu rol no puede ${what}.` });
 
-export function bookTrip(a: { id?: string; actor: string; vetId: string; draft: Draft; vehicleId: string | null }) {
-  return command({ id: a.id, type: 'reservar-salida', entity: 'Salida', actor: a.actor, payload: a }, (s) => {
-    if (!can(s, a.actor, ['admin', 'vet', 'mostrador'])) return NO('reservar');
-    if (monthClosed(s, monthKey(a.draft.start))) return { ok: false, message: 'Ese mes está cerrado: es de solo lectura.' };
-    const id = nextTripId(s);
-    const base: Trip = { id, vetId: a.vetId, estId: a.draft.estId, taskId: a.draft.taskId, start: a.draft.start, hours: a.draft.hours, priority: a.draft.priority, urgent: a.draft.urgent, vehicleId: null, equipIds: [], status: 'Pedida', createdBy: a.actor };
-    if (!a.vehicleId) return { ok: true, message: `Salida ${id} pedida, todavía sin vehículo.`, next: { ...s, trips: [...s.trips, base] }, data: id, events: [{ entity: 'Salida', entityId: id, from: '—', to: 'Pedida', effect: 'Salida pedida sin vehículo' }] };
-    const ev = evaluate(s, a.draft, a.vehicleId);
-    if (!ev.ok) return { ok: false, message: `No sale: ${reasonText(ev.reasons)}`, reasons: ev.reasons };
-    const t: Trip = { ...base, vehicleId: a.vehicleId, equipIds: ev.equipIds, status: 'Confirmada' };
-    return { ok: true, message: `Salida ${id} confirmada en ${veh(s, a.vehicleId)!.name}.`, next: { ...s, trips: [...s.trips, t] }, data: id,
-      events: [{ entity: 'Salida', entityId: id, from: 'Pedida', to: 'Confirmada', effect: `${veh(s, a.vehicleId)!.name} y ${ev.equipIds.length} equipo(s) reservados` }] };
+/** Reserva en la base, en una sola operación: la base valida y confirma todo o nada (etapa 4). */
+async function reserveOnServer(a: { id?: string; actor: string; vetId: string; draft: Draft; vehicleId: string | null; equipIds: string[]; displace: string[]; urgent: boolean }): Promise<Out<string>> {
+  const c = sb();
+  if (!c) return { ok: false, message: 'Sin conexión con la base de datos.' };
+  const payload = { v: a.vetId, d: a.draft, veh: a.vehicleId, eq: a.equipIds, dis: a.displace, u: a.urgent };
+  const hash = hashOf(payload);
+  const id = a.id ?? `cmd-${hash}-${Math.floor(Date.now() / 60_000)}`;
+  const { data, error } = await c.rpc('reserve_trip', {
+    p_cmd: id, p_hash: hash, p_expected_rev: getState().rev, p_vet: a.vetId, p_est: a.draft.estId, p_task: a.draft.taskId,
+    p_start: new Date(a.draft.start).toISOString(), p_hours: a.draft.hours, p_priority: a.draft.priority, p_urgent: a.urgent,
+    p_vehicle: a.vehicleId, p_equip: a.equipIds, p_displace: a.displace,
   });
+  if (error) {
+    console.error('reserve_trip:', error.message);
+    const missing = /could not find|does not exist|schema cache/i.test(error.message);
+    return { ok: false, message: missing ? 'Falta correr supabase/etapa4.sql en la base: todavía no se puede reservar.' : `No se pudo guardar: ${error.message}. Lo que cargaste sigue en el formulario.` };
+  }
+  const r = data as { ok: boolean; message: string; trip_id?: string; replay?: boolean };
+  await refresh();
+  return { ok: r.ok, message: r.message, data: r.trip_id, replay: r.replay };
 }
 
-export function createUrgent(a: { id?: string; actor: string; vetId: string; draft: Draft; confirmDisplace: boolean }) {
-  return command({ id: a.id, type: 'urgencia', entity: 'Salida', actor: a.actor, payload: a }, (s) => {
-    if (!can(s, a.actor, ['admin', 'mostrador'])) return NO('cargar urgencias');
-    const plan = planUrgent(s, a.draft);
-    if (plan.mode === 'none') return { ok: false, message: 'No hay vehículo apto ni salida que se pueda desplazar.', reasons: plan.reasons.flatMap((x) => x.reasons) };
-    if (plan.mode === 'displace' && !a.confirmDisplace) return { ok: false, message: 'Falta confirmar a quién se desplaza.' };
-    const id = nextTripId(s);
-    const t: Trip = { id, vetId: a.vetId, estId: a.draft.estId, taskId: a.draft.taskId, start: a.draft.start, hours: a.draft.hours, priority: 1, urgent: true, vehicleId: plan.vehicleId, equipIds: plan.equipIds, status: 'Confirmada', createdBy: a.actor };
-    const ids = plan.mode === 'displace' ? plan.displaced.map((d) => d.id) : [];
-    const trips = s.trips.map((x) => ids.includes(x.id)
-      ? { ...x, status: 'Reprogramada' as const, prevVehicleId: x.vehicleId, vehicleId: null, equipIds: [], reason: `Desplazada por la urgencia ${id} (prioridad 1): ${task(s, a.draft.taskId).name} en ${est(s, a.draft.estId).name}, ${fmtDT(a.draft.start)}.` }
-      : x);
-    return { ok: true, message: ids.length ? `Urgencia ${id} en ${veh(s, plan.vehicleId)!.name}. Reprogramadas: ${ids.join(', ')}.` : `Urgencia ${id} sale en ${veh(s, plan.vehicleId)!.name}.`, next: { ...s, trips: [...trips, t] }, data: id,
-      events: [{ entity: 'Salida', entityId: id, from: 'Pedida', to: 'Confirmada', effect: `Urgencia en ${veh(s, plan.vehicleId)!.name}` }, ...ids.map((d) => ({ entity: 'Salida', entityId: d, from: 'Confirmada', to: 'Reprogramada', effect: `Liberó ${veh(s, plan.vehicleId)!.name}`, reason: `Urgencia ${id}` }))] };
-  });
+export async function bookTrip(a: { id?: string; actor: string; vetId: string; draft: Draft; vehicleId: string | null }): Promise<Out<string>> {
+  const s = getState();
+  const ev = a.vehicleId ? evaluate(s, a.draft, a.vehicleId) : { equipIds: [] as string[] };
+  return reserveOnServer({ ...a, equipIds: ev.equipIds, displace: [], urgent: false });
+}
+
+export async function createUrgent(a: { id?: string; actor: string; vetId: string; draft: Draft; confirmDisplace: boolean }): Promise<Out<string>> {
+  const plan = planUrgent(getState(), a.draft);
+  if (plan.mode === 'none') return { ok: false, message: 'No hay vehículo apto ni salida que se pueda desplazar.', reasons: plan.reasons.flatMap((x) => x.reasons) };
+  if (plan.mode === 'displace' && !a.confirmDisplace) return { ok: false, message: 'Falta confirmar a quién se desplaza.' };
+  return reserveOnServer({ ...a, draft: { ...a.draft, priority: 1, urgent: true }, vehicleId: plan.vehicleId, equipIds: plan.equipIds, displace: plan.mode === 'displace' ? plan.displaced.map((d) => d.id) : [], urgent: true });
 }
 
 /** Si un vehículo dejó de ser apto, sus reservas futuras pasan a En revisión. */

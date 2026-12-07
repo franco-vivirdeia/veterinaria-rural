@@ -69,8 +69,8 @@ export default function NuevaSalida() {
               {!sug.best && <Banner tone="warn">Ningún vehículo apto para esta salida. Podés dejarla Pedida o cambiar el horario.</Banner>}
             </div>)}
           <div className="mt-6 grid gap-3">
-            <button className={`${button.primary} ${button.large} sm:w-full`} disabled={!chosen || !valid} onClick={() => { const r = bookTrip({ actor: me.id, vetId: vet, draft, vehicleId: chosen }); setOut(r); if (r.ok) setTick((t) => t + 1); }}>Reservar vehículo y equipos</button>
-            <button className={`${button.secondary} ${button.large} sm:w-full`} disabled={!valid} onClick={() => { const r = bookTrip({ actor: me.id, vetId: vet, draft, vehicleId: null }); setOut(r); }}>Dejar pedida sin vehículo</button>
+            <button className={`${button.primary} ${button.large} sm:w-full`} disabled={!chosen || !valid} onClick={() => { void bookTrip({ actor: me.id, vetId: vet, draft, vehicleId: chosen }).then((r) => { setOut(r); if (r.ok) setTick((t) => t + 1); }); }}>Reservar vehículo y equipos</button>
+            <button className={`${button.secondary} ${button.large} sm:w-full`} disabled={!valid} onClick={() => { void bookTrip({ actor: me.id, vetId: vet, draft, vehicleId: null }).then(setOut); }}>Dejar pedida sin vehículo</button>
           </div>
         </Card>
       </div>

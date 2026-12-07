@@ -36,12 +36,12 @@ export default function Urgencias() {
           <Card title="Qué decide el sistema" tone="earth">
             {!plan ? <p className="text-base">Completá la hora.</p> : plan.mode === 'direct' ? (
               <div className="grid gap-4"><Banner tone="ok">Sale la {veh(s, plan.vehicleId)!.name}: es la primera apta. No se desplaza a nadie.</Banner>
-                <button className={`${button.danger} ${button.large} sm:w-full`} onClick={() => setOut(createUrgent({ actor: me.id, vetId, draft, confirmDisplace: false }))}>Cargar urgencia</button></div>
+                <button className={`${button.danger} ${button.large} sm:w-full`} onClick={() => { void createUrgent({ actor: me.id, vetId, draft, confirmDisplace: false }).then(setOut); }}>Cargar urgencia</button></div>
             ) : plan.mode === 'displace' ? (
               <div className="grid gap-4"><Banner tone="warn">No hay vehículo libre. Para que salga {veh(s, plan.vehicleId)!.name} hay que desplazar:</Banner>
                 {plan.displaced.map((d) => (
                   <div key={d.id} className={`${tile} text-base leading-7`}><b>{task(s, d.taskId).name}</b> (prioridad {d.priority})<br />{est(s, d.estId).name} · {fmtDT(d.start)}<br />Afecta a {person(s, d.vetId)?.name} y a {est(s, d.estId).producer}. Pasa a <Badge tone="danger">Reprogramada</Badge> con el motivo.</div>))}
-                <button className={`${button.danger} ${button.large} sm:w-full`} onClick={() => setOut(createUrgent({ actor: me.id, vetId, draft, confirmDisplace: true }))}>Confirmar: desplazar y cargar</button></div>
+                <button className={`${button.danger} ${button.large} sm:w-full`} onClick={() => { void createUrgent({ actor: me.id, vetId, draft, confirmDisplace: true }).then(setOut); }}>Confirmar: desplazar y cargar</button></div>
             ) : (
               <div className="grid gap-3"><Banner tone="error">No sale ningún vehículo y no hay salida que se pueda desplazar.</Banner>
                 {plan.reasons.map((x) => <div key={x.vehicle.id} className={`${tile} text-base`}><b>{x.vehicle.name}</b><ul className="mt-1 list-disc pl-6">{x.reasons.map((r, i) => <li key={i}>{r.text}</li>)}</ul></div>)}</div>)}
