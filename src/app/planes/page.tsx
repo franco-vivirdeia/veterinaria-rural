@@ -1,0 +1,57 @@
+'use client';
+import { useState } from 'react';
+import { Result, RoleGate, tripTitle, useFleet, useMe } from '@/components/fleet-bits';
+import { AppPage, Badge, Banner, Card, button, input, label } from '@/components/ui';
+import { fmtDT, person } from '@/lib/fleet/engine';
+import { applyProposal, rejectProposal, simulate, type Out } from '@/lib/fleet/store';
+
+export default function Planes() {
+  const s = useFleet();
+  const me = useMe();
+  const [sel, setSel] = useState('P-1');
+  const [sim, setSim] = useState<ReturnType<typeof simulate> | null>(null);
+  const [reason, setReason] = useState('');
+  const [out, setOut] = useState<Out | null>(null);
+  const p = s.proposals.find((x) => x.id === sel)!;
+  const stale = p.baseRev !== s.rev;
+  return (
+    <AppPage title="Comparación de planes" description="Compará el plan activo con propuestas versionadas. Simular no toca la agenda; aplicar vuelve a validar todo en una sola operación.">
+      <RoleGate roles={['admin', 'mostrador']} what="La comparación de planes">
+        <div className="flex flex-wrap gap-3">{s.proposals.map((x) => <button key={x.id} className={sel === x.id ? button.primary : button.secondary} onClick={() => { setSel(x.id); setSim(null); setOut(null); }}>{x.id} · {x.status}</button>)}</div>
+        <Card title={`${p.id} · ${p.name}`} tone="brand" action={<Badge tone={p.status === 'pendiente' ? 'warn' : p.status === 'aplicada' ? 'ok' : 'danger'}>{p.status}</Badge>}>
+          <p className="text-lg"><b>Motivo:</b> {p.reason}</p>
+          <p className="mt-1 text-lg">Creada por {person(s, p.createdBy)?.name} · fecha base {fmtDT(p.baseDate)} · revisión base {p.baseRev} · revisión actual {s.rev}</p>
+          {p.decidedBy && <p className="mt-1 text-lg">Decidida por {person(s, p.decidedBy)?.name}: {p.decisionReason}</p>}
+          {stale && p.status === 'pendiente' && <div className="mt-3"><Banner tone="warn">Esta propuesta se hizo sobre la revisión {p.baseRev} y la agenda ya está en la {s.rev}. Al aplicarla se rechaza sin tocar nada.</Banner></div>}
+          <div className="mt-4 grid gap-3 md:grid-cols-2">
+            <div className="border-2 border-line p-3"><h3 className="font-display text-lg font-bold">Plan activo</h3>
+              <ul className="mt-2 grid gap-2 text-lg">{p.changes.map((c) => { const t = s.trips.find((x) => x.id === c.tripId)!; return <li key={c.tripId}>{t.id} · {tripTitle(s, t)}<br />{fmtDT(t.start)}</li>; })}</ul></div>
+            <div className="border-2 border-line bg-bone p-3"><h3 className="font-display text-lg font-bold">Propuesta</h3>
+              <ul className="mt-2 grid gap-2 text-lg">{p.changes.map((c) => { const t = s.trips.find((x) => x.id === c.tripId)!; return <li key={c.tripId}>{t.id} · {tripTitle(s, t)}<br /><b>{fmtDT(c.newStart ?? t.start)}</b></li>; })}</ul></div>
+          </div>
+          <div className="mt-4 flex flex-wrap gap-3"><button className={button.secondary} onClick={() => setSim(simulate(s, p))}>Simular (no cambia nada)</button></div>
+        </Card>
+        {sim && (
+          <Card title="Resultado de la simulación" tone="earth">
+            <div className="grid gap-3 text-lg sm:grid-cols-3">
+              <p className="border-2 border-line p-3">Plan activo: <b>{sim.before.satisfied}</b> de {sim.total} salidas con vehículo · pendientes {sim.before.pending}</p>
+              <p className="border-2 border-line p-3">Con la propuesta: <b>{sim.after.satisfied}</b> de {sim.total} satisfechas · pendientes {sim.after.pending}</p>
+              <p className="border-2 border-line p-3">Conflictos: <b>{sim.conflicts.length}</b></p>
+            </div>
+            {sim.conflicts.length === 0 ? <div className="mt-3"><Banner tone="ok">Sin conflictos: todas las reglas se cumplen con el plan propuesto.</Banner></div> :
+              <ul className="mt-3 grid gap-2">{sim.conflicts.map((c) => <li key={c.tripId} className="border-2 border-line p-3 text-lg"><b>{c.tripId}</b><ul className="list-disc pl-6">{c.texts.map((t, i) => <li key={i}>{t}</li>)}</ul></li>)}</ul>}
+          </Card>)}
+        {p.status === 'pendiente' && (
+          <Card title="Decisión" tone="plain">
+            <label className={label} htmlFor="mot">Motivo (queda registrado con tu nombre)</label>
+            <input id="mot" className={input} value={reason} onChange={(e) => setReason(e.target.value)} />
+            <div className="mt-4 flex flex-wrap gap-3">
+              <button className={button.primary} onClick={() => setOut(applyProposal({ actor: me.id, proposalId: p.id, expectedRev: p.baseRev, reason }))}>Aplicar plan</button>
+              <button className={button.danger} onClick={() => setOut(rejectProposal({ actor: me.id, proposalId: p.id, reason }))}>Rechazar propuesta</button>
+            </div>
+          </Card>)}
+        <Result out={out} onReload={() => setOut(null)} />
+      </RoleGate>
+    </AppPage>
+  );
+}

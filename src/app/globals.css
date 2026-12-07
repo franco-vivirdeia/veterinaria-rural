@@ -1,17 +1,60 @@
 @import 'tailwindcss';
 
-/* The project's design tokens (colours, radius): see _system-docs/design.md. */
+/* Paleta de La Rural: pasto (estructura), hueso (fondo), tierra (flota), amarillo SOLO alertas, rojo error/vencido. */
 @theme {
-  --color-brand: oklch(0.55 0.2 260);
-  --color-accent: oklch(0.75 0.15 70);
+  --color-brand: #2f4a2b;
+  --color-accent: #e5b323;
+  --color-earth: #8b5e34;
+  --color-danger: #a23b2a;
+  --color-bone: #f4f1e8;
+  --color-ink: #3c3c3c;
+  --color-line: #14200f;
+
+  /* Brutalismo: ni esquinas redondeadas ni sombras. */
+  --radius-xs: 0px;
+  --radius-sm: 0px;
+  --radius-md: 0px;
+  --radius-lg: 0px;
+  --radius-xl: 0px;
+  --radius-2xl: 0px;
+  --radius-3xl: 0px;
+  --radius-4xl: 0px;
+  --shadow-xs: 0 0 #0000;
+  --shadow-sm: 0 0 #0000;
+  --shadow-md: 0 0 #0000;
+  --shadow-lg: 0 0 #0000;
+  --shadow-xl: 0 0 #0000;
+  --shadow-2xl: 0 0 #0000;
 }
 
 /*
- * Fonts: load them in layout.tsx with next/font (`variable: '--font-body'` / `'--font-heading'`) and put both
- * `.variable` classes on <html>; `font-sans` and `font-display` then use them. Keep this block `inline`: a font
- * mapped in the plain @theme block is computed on :root, before the variable exists, and never shows.
+ * Fonts: se cargan en layout.tsx con next/font (`--font-body` / `--font-heading`); `font-sans` y `font-display`
+ * las usan. Bloque `inline`: ver nota original.
  */
 @theme inline {
   --font-sans: var(--font-body, ui-sans-serif), system-ui, sans-serif;
   --font-display: var(--font-heading, var(--font-body, ui-sans-serif)), system-ui, sans-serif;
+}
+
+html {
+  background: var(--color-bone);
+  scroll-behavior: smooth;
+}
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+}
+
+/* Foco siempre visible: contorno grueso; blanco sobre superficies oscuras (.on-dark). */
+:focus-visible {
+  outline: 4px solid var(--color-line);
+  outline-offset: 3px;
+}
+.on-dark :focus-visible {
+  outline-color: #fff;
+}
+::selection {
+  background: var(--color-brand);
+  color: #fff;
 }

@@ -1,6 +1,8 @@
 import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
 
+import { Roboto, Roboto_Slab } from 'next/font/google';
+
 import { DevBanner } from '@/components/dev-banner';
 import { SiteFooter } from '@/components/site-footer';
 import { SiteHeader } from '@/components/site-header';
@@ -22,16 +24,29 @@ export async function generateMetadata(): Promise<Metadata> {
   };
 }
 
-// Fonts (design.md §1): `const heading = <Face>({ subsets: ['latin'], variable: '--font-heading' })` from
-// `next/font/google` (and `--font-body`), then both `.variable` classes in the <html> className below.
-const fonts = '';
+// Roboto Slab para títulos (serif de pizarrón, pesado), Roboto para el texto.
+const heading = Roboto_Slab({
+  subsets: ['latin'],
+  variable: '--font-heading',
+  weight: ['500', '700', '900'],
+});
+const body = Roboto({ subsets: ['latin'], variable: '--font-body', weight: ['400', '500', '700', '900'] });
+const fonts = `${heading.variable} ${body.variable}`;
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    <html className={fonts} lang="en">
-      <body className="flex min-h-dvh flex-col bg-white font-sans text-zinc-900 antialiased">
+    <html className={fonts} lang="es">
+      <body className="flex min-h-dvh flex-col bg-bone font-sans text-ink antialiased">
+        <a
+          className="absolute left-2 top-2 z-50 -translate-y-24 border-2 border-line bg-white px-4 py-3 font-bold focus:translate-y-0"
+          href="#contenido"
+        >
+          Saltar al contenido
+        </a>
         <SiteHeader />
-        <div className="flex-1">{children}</div>
+        <div className="flex-1" id="contenido" tabIndex={-1}>
+          {children}
+        </div>
         <SiteFooter />
         <DevBanner />
       </body>

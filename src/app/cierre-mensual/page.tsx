@@ -1,0 +1,81 @@
+'use client';
+import { useState } from 'react';
+import type { Config } from '@/lib/fleet/types';
+import { Result, RoleGate, useFleet, useMe, download } from '@/components/fleet-bits';
+import { AppPage, Badge, Banner, Card, EmptyState, button, input, label } from '@/components/ui';
+import { NOW, at, charge, monthKey, est, fmtDay, money, monthSummary, num, person, task, veh } from '@/lib/fleet/engine';
+import { closeMonth, resolveAdjustment, saveConfig, type Out } from '@/lib/fleet/store';
+
+export default function CierreMensual() {
+  const s = useFleet();
+  const me = useMe();
+  const [month, setMonth] = useState('2026-11');
+  const [out, setOut] = useState<Out | null>(null);
+  const m = monthSummary(s, month);
+  const closure = s.closures.find((c) => c.month === month);
+  const adjs = s.adjustments.filter((a) => s.closures.find((c) => c.id === a.closureId)?.month === month);
+  const rows = s.trips.filter((t) => t.status === 'Cerrada' && t.frozen && monthKey(t.start) === month);
+  const byProducer = m.producers.reduce((a, p) => a + p.charge, 0);
+  const csvTotal = rows.reduce((a, t) => a + t.frozen!.charge, 0);
+  const csv = () => {
+    const head = 'salida;fecha;veterinario;vehiculo;establecimiento;productor;km;cobro_traslado;costo';
+    const body = rows.map((t) => [t.id, fmtDay(t.start), person(s, t.vetId)!.name, veh(s, t.vehicleId)!.name, est(s, t.estId).name, est(s, t.estId).producer, t.frozen!.km, t.frozen!.charge, t.frozen!.cost].join(';'));
+    download(`cierre-${month}.csv`, [head, ...body, `TOTAL;;;;;;${m.totalKm};${csvTotal};${m.perVehicle.reduce((a, x) => a + x.tripCosts, 0)}`].join('\n'), 'text/csv');
+  };
+  const cases = [{ n: 'Caso 1 · 30 km de campo (60 km recorridos)', km: 60, u: false, h: 8 }, { n: 'Caso 2 · 10 km de campo (20 km recorridos)', km: 20, u: false, h: 8 }, { n: 'Caso 3 · urgencia nocturna a las 23:00, 40 km recorridos', km: 40, u: true, h: 23 }];
+  return (
+    <AppPage title="Cierre mensual" description="Costo por vehículo, cobros por productor y kilómetros por veterinario. Al cerrar, el mes queda en solo lectura." action={
+      <div><label className={label} htmlFor="mes">Mes</label><select id="mes" className={input} value={month} onChange={(e) => setMonth(e.target.value)}><option value="2026-11">Noviembre 2026</option><option value="2026-12">Diciembre 2026</option></select></div>}>
+      <RoleGate roles={['admin']} what="El cierre mensual">
+        {closure ? <Banner tone="ok">Mes cerrado el {fmtDay(closure.closedAt)} por {person(s, closure.by)?.name}. Solo lectura: no se pueden cerrar ni editar salidas de este mes.</Banner>
+          : <Banner tone="warn">Mes abierto. Al cerrarlo se congelan costos y cobros.</Banner>}
+        <Result out={out} />
+        <Card title="Costo por vehículo" tone="earth">
+          {m.totalKm === 0 ? <EmptyState title="Sin salidas cerradas en este mes" /> : <div className="overflow-x-auto"><table className="w-full min-w-[480px] text-left text-lg"><thead><tr className="border-b-2 border-line"><th className="py-2">Vehículo</th><th>Km</th><th>Costo total</th><th className="hidden sm:table-cell">Mantenimientos</th><th>$ / km</th></tr></thead>
+            <tbody>{m.perVehicle.map((x) => <tr key={x.v.id} className="border-b border-line/30"><td className="py-2 font-bold">{x.v.name}</td><td>{x.km ? num(x.km) : '—'}</td><td>{x.km ? money(x.total) : '—'}</td><td className="hidden sm:table-cell">{money(x.maint)}</td><td>{x.perKm != null ? money(x.perKm) : '—'}</td></tr>)}</tbody></table></div>}
+        </Card>
+        <div className="grid gap-6 lg:grid-cols-2">
+          <Card title="Cobro de traslados por productor" tone="brand">
+            {m.producers.length === 0 ? <EmptyState title="Sin cobros" /> : <ul className="grid gap-1 text-lg">{m.producers.map((p) => <li key={p.name} className="flex justify-between border-b border-line/30 py-1"><span>{p.name} · {p.trips} salida(s) · {p.km} km</span><b>{money(p.charge)}</b></li>)}</ul>}
+          </Card>
+          <Card title="Kilómetros por veterinario" tone="brand">
+            <ul className="grid gap-1 text-lg">{m.byVet.map((v) => <li key={v.p.id} className="flex justify-between border-b border-line/30 py-1"><span>{v.p.name}</span><b>{v.km ? `${num(v.km)} km` : '—'}</b></li>)}</ul>
+          </Card>
+        </div>
+        <Card title="Conciliación" tone="plain">
+          <p className="text-lg">Cobro por vehículo: <b>{money(m.totalCharge)}</b> · por productor: <b>{money(byProducer)}</b> · del CSV: <b>{money(csvTotal)}</b> {m.totalCharge === byProducer && byProducer === csvTotal ? <Badge tone="ok">Coinciden</Badge> : <Badge tone="danger">Diferencia: se muestra, no se oculta</Badge>}</p>
+        </Card>
+        <div className="flex flex-wrap gap-3">
+          <button className={button.secondary} onClick={csv} disabled={rows.length === 0}>Exportar CSV</button>
+          {!closure && <button className={button.danger} onClick={() => { if (window.confirm('¿Cerrar el mes? Queda en solo lectura.')) setOut(closeMonth({ actor: me.id, month })); }}>Cerrar el mes</button>}
+        </div>
+        {adjs.length > 0 && <Card title="Ajustes vinculados al cierre" tone="warn">
+          <ul className="grid gap-3">{adjs.map((a) => <li key={a.id} className="border-2 border-line p-3 text-lg"><Badge tone={a.status === 'pendiente' ? 'warn' : a.status === 'aplicado' ? 'ok' : 'neutral'}>{a.status}</Badge> {veh(s, a.vehicleId)!.name} · {money(a.amount)} · {a.reason} <span className="text-base">(propuesto por {person(s, a.createdBy)?.name})</span>
+            {a.status === 'pendiente' && <div className="mt-2 flex gap-2"><button className={button.primary} onClick={() => setOut(resolveAdjustment({ actor: me.id, id: a.id, apply: true }))}>Aplicar ajuste</button><button className={button.secondary} onClick={() => setOut(resolveAdjustment({ actor: me.id, id: a.id, apply: false }))}>Rechazar</button></div>}</li>)}</ul>
+          <p className="mt-3 text-base">El cierre no se reescribe: un ajuste es un movimiento aparte, vinculado al cierre.</p></Card>}
+        <Card title="Tres casos de control del cobro" tone="plain">
+          <ul className="grid gap-2 text-lg">{cases.map((c) => <li key={c.n} className="flex flex-wrap justify-between border-b border-line/30 py-1"><span>{c.n}</span><b>{money(charge(c.km, c.u, at(`2026-12-08T${String(c.h).padStart(2, '0')}:00`), s.config))}</b></li>)}</ul>
+          <p className="mt-2 text-base">$ {num(s.config.pricePerKm)} por km, mínimo {money(s.config.minCharge)}, recargo del {Math.round(s.config.nightSurcharge * 100)} % en urgencias de {s.config.nightFrom} a {s.config.nightTo}. (Fecha de referencia: {fmtDay(NOW)}.)</p>
+        </Card>
+        <ConfigCard />
+      </RoleGate>
+    </AppPage>
+  );
+}
+
+function ConfigCard() {
+  const s = useFleet();
+  const me = useMe();
+  const [c, setC] = useState<Config>(s.config);
+  const [out, setOut] = useState<Out | null>(null);
+  const fields: [keyof Config, string][] = [['pricePerKm', 'Tarifa por km ($)'], ['minCharge', 'Mínimo por salida ($)'], ['nightSurcharge', 'Recargo nocturno (0,30 = 30 %)'], ['fuelPrice', 'Precio del litro ($)'], ['rainHours', 'Horas de bloqueo por lluvia'], ['warnPct', 'Aviso de mantenimiento (% restante)']];
+  return (
+    <Card title="Configuración (la edita Administración)" tone="plain">
+      <form className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3" onSubmit={(e) => { e.preventDefault(); setOut(saveConfig({ actor: me.id, config: c })); }}>
+        {fields.map(([k, l]) => <div key={k}><label className={label} htmlFor={`cfg-${k}`}>{l}</label><input id={`cfg-${k}`} className={input} inputMode="decimal" value={c[k]} onChange={(e) => setC({ ...c, [k]: Number(e.target.value.replace(',', '.')) || 0 })} /></div>)}
+        <div className="flex items-end"><button className={`${button.primary} w-full`}>Guardar configuración</button></div>
+      </form>
+      <div className="mt-4"><Result out={out} /></div>
+    </Card>
+  );
+}
