@@ -1,6 +1,9 @@
 @import 'tailwindcss';
 
-/* Paleta de La Rural: pasto (estructura), hueso (fondo), tierra (flota), amarillo SOLO alertas, rojo error/vencido. */
+/*
+ * Paleta de La Rural: pasto (estructura), crema (fondo), tierra (flota), amarillo SOLO alertas, rojo error/vencido.
+ * Estilo suave: fondos tonales, sombras difusas y esquinas redondeadas; sin líneas marcadas.
+ */
 @theme {
   --color-brand: #2f4a2b;
   --color-accent: #e5b323;
@@ -8,28 +11,17 @@
   --color-danger: #a23b2a;
   --color-bone: #f4f1e8;
   --color-ink: #3c3c3c;
-  --color-line: #14200f;
+  --color-line: #3c3c3c;
 
-  /* Brutalismo: ni esquinas redondeadas ni sombras. */
-  --radius-xs: 0px;
-  --radius-sm: 0px;
-  --radius-md: 0px;
-  --radius-lg: 0px;
-  --radius-xl: 0px;
-  --radius-2xl: 0px;
-  --radius-3xl: 0px;
-  --radius-4xl: 0px;
-  --shadow-xs: 0 0 #0000;
-  --shadow-sm: 0 0 #0000;
-  --shadow-md: 0 0 #0000;
-  --shadow-lg: 0 0 #0000;
-  --shadow-xl: 0 0 #0000;
-  --shadow-2xl: 0 0 #0000;
+  --radius-card: 1.5rem;
+  --shadow-soft: 0 1px 2px rgb(47 74 43 / 0.05), 0 8px 28px -10px rgb(47 74 43 / 0.2);
+  --shadow-lift: 0 2px 4px rgb(47 74 43 / 0.06), 0 16px 40px -12px rgb(47 74 43 / 0.28);
+  --shadow-bar: 0 -6px 30px -8px rgb(47 74 43 / 0.22);
 }
 
 /*
  * Fonts: se cargan en layout.tsx con next/font (`--font-body` / `--font-heading`); `font-sans` y `font-display`
- * las usan. Bloque `inline`: ver nota original.
+ * las usan.
  */
 @theme inline {
   --font-sans: var(--font-body, ui-sans-serif), system-ui, sans-serif;
@@ -39,6 +31,10 @@
 html {
   background: var(--color-bone);
   scroll-behavior: smooth;
+  -webkit-tap-highlight-color: transparent;
+}
+body {
+  overflow-x: hidden;
 }
 @media (prefers-reduced-motion: reduce) {
   html {
@@ -46,15 +42,43 @@ html {
   }
 }
 
-/* Foco siempre visible: contorno grueso; blanco sobre superficies oscuras (.on-dark). */
+/* Foco visible pero suave: anillo verde; blanco sobre superficies oscuras (.on-dark). */
 :focus-visible {
-  outline: 4px solid var(--color-line);
-  outline-offset: 3px;
+  outline: 3px solid color-mix(in srgb, var(--color-brand) 55%, transparent);
+  outline-offset: 2px;
+  border-radius: 0.75rem;
 }
 .on-dark :focus-visible {
-  outline-color: #fff;
+  outline-color: rgb(255 255 255 / 0.85);
 }
 ::selection {
   background: var(--color-brand);
   color: #fff;
+}
+
+/* Barra de scroll horizontal discreta (chips de días, tablas anchas). */
+.soft-scroll {
+  scrollbar-width: none;
+}
+.soft-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+@keyframes sheet-in {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+.sheet-in {
+  animation: sheet-in 0.18s ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .sheet-in {
+    animation: none;
+  }
 }

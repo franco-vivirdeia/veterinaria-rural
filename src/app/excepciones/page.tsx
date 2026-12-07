@@ -21,11 +21,11 @@ export default function Excepciones() {
           const t = s.trips.find((x) => x.id === ex.tripId)!;
           return (
             <Card key={ex.key} title={`${t.id} · ${tripTitle(s, t)}`} tone={ex.type === 'cambio de demanda' ? 'plain' : 'danger'} action={<Badge tone="warn">{ex.type}</Badge>}>
-              <p className="text-lg"><b>Causa:</b> {ex.cause}</p>
-              <p className="mt-1 text-lg"><b>Registros afectados:</b> salida {t.id} <TripBadge status={t.status} /> · {tripMeta(s, t)} · {est(s, t.estId).producer}</p>
-              <p className="mt-1 text-lg"><b>Alternativas viables:</b> {[...ex.vehicleAlts.map((v) => veh(s, v)!.name), ...(ex.type === 'ausencia' ? ex.vetAlts.map((v) => person(s, v)!.name) : [])].join(', ') || 'ninguna: queda reprogramar'}</p>
-              <div className="mt-3"><label className={label} htmlFor={`r${ex.key}`}>Motivo de la decisión</label><input id={`r${ex.key}`} className={input} value={reason[ex.key] ?? ''} onChange={(e) => setReason({ ...reason, [ex.key]: e.target.value })} /></div>
-              <div className="mt-3 flex flex-wrap gap-2">
+              <p className="text-base leading-7"><b>Causa:</b> {ex.cause}</p>
+              <p className="mt-2 break-words text-base leading-7"><b>Registros afectados:</b> salida {t.id} <TripBadge status={t.status} /> · {tripMeta(s, t)} · {est(s, t.estId).producer}</p>
+              <p className="mt-2 text-base leading-7"><b>Alternativas viables:</b> {[...ex.vehicleAlts.map((v) => veh(s, v)!.name), ...(ex.type === 'ausencia' ? ex.vetAlts.map((v) => person(s, v)!.name) : [])].join(', ') || 'ninguna: queda reprogramar'}</p>
+              <div className="mt-4"><label className={label} htmlFor={`r${ex.key}`}>Motivo de la decisión</label><input id={`r${ex.key}`} className={input} value={reason[ex.key] ?? ''} onChange={(e) => setReason({ ...reason, [ex.key]: e.target.value })} /></div>
+              <div className="mt-4 grid gap-2 sm:flex sm:flex-wrap">
                 {ex.type !== 'ausencia' && ex.vehicleAlts.map((v) => <button key={v} className={button.primary} onClick={() => go(ex, 'vehiculo', v)}>Pasar a {veh(s, v)!.name}</button>)}
                 {ex.type === 'ausencia' && ex.vetAlts.map((v) => <button key={v} className={button.primary} onClick={() => go(ex, 'veterinario', v)}>Cubre {person(s, v)!.name}</button>)}
                 {ex.type === 'cambio de demanda' && <button className={button.earth} onClick={() => go(ex, 'mantener')}>Aceptar el cambio y mantener</button>}
@@ -34,7 +34,7 @@ export default function Excepciones() {
             </Card>);
         })}
         <Card title="Decisiones tomadas" tone="plain">
-          {s.decisions.length === 0 ? <p className="text-lg">Todavía no se tomó ninguna decisión.</p> : <ul className="grid gap-2 text-lg">{[...s.decisions].reverse().map((d) => <li key={d.id} className="border-b border-line/30 pb-2"><b>{d.tripId}</b> · {d.change} · {person(s, d.actor)?.name} · {fmtDT(d.at)}<br />Motivo: {d.reason}</li>)}</ul>}
+          {s.decisions.length === 0 ? <p className="text-base">Todavía no se tomó ninguna decisión.</p> : <ul className="grid gap-3 text-base leading-7">{[...s.decisions].reverse().map((d) => <li key={d.id} className="rounded-2xl bg-bone/70 p-4"><b>{d.tripId}</b> · {d.change} · {person(s, d.actor)?.name} · {fmtDT(d.at)}<br />Motivo: {d.reason}</li>)}</ul>}
         </Card>
       </RoleGate>
     </AppPage>

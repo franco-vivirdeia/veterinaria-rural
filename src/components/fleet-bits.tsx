@@ -34,7 +34,7 @@ export function Result({ out, onReload }: { out: Out | null; onReload?: () => vo
           <ul className="mt-2 list-disc pl-5">{out.reasons.map((r, i) => <li key={i}>{r.text}</li>)}</ul>
         )}
         {!out.ok && onReload && (
-          <button type="button" onClick={onReload} className="mt-2 block border-2 border-white px-3 py-2 font-bold underline">Recargar datos</button>
+          <button type="button" onClick={onReload} className="mt-3 inline-flex min-h-11 items-center rounded-xl bg-white px-4 font-medium text-danger shadow-soft">Recargar datos</button>
         )}
       </Banner>
     </div>

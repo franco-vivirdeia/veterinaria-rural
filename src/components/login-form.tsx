@@ -14,7 +14,7 @@ export function LoginForm() {
   const [busy, setBusy] = useState(false);
   return (
     <form
-      className="grid max-w-md gap-4 border-4 border-line bg-white p-5 sm:p-6"
+      className="grid w-full gap-5 rounded-card bg-white p-6 shadow-lift sm:p-8"
       onSubmit={async (e) => {
         e.preventDefault();
         setBusy(true);
@@ -22,17 +22,24 @@ export function LoginForm() {
         setBusy(false);
       }}
     >
-      <h2 className="font-display text-3xl font-black text-brand">Ingresar</h2>
+      <div>
+        <h2 className="font-display text-2xl font-bold text-brand sm:text-3xl">Ingresar</h2>
+        <p className="mt-1 text-base text-ink/75">Con tu email y tu contraseña de la veterinaria.</p>
+      </div>
       <label className={label}>
         Email
-        <input autoComplete="email" className={input} onChange={(e) => setEmail(e.target.value)} required type="email" value={email} />
+        <input autoComplete="email" className={input} inputMode="email" onChange={(e) => setEmail(e.target.value)} required type="email" value={email} />
       </label>
       <label className={label}>
         Contraseña
         <input autoComplete="current-password" className={input} onChange={(e) => setPass(e.target.value)} required type="password" value={pass} />
       </label>
-      {(err || a.error) && <p className="border-2 border-line bg-danger p-3 text-base font-bold text-white" role="alert">{err || a.error}</p>}
-      <button className={`${button.primary} ${button.large}`} disabled={busy} type="submit">
+      {(err || a.error) && (
+        <p className="rounded-2xl bg-danger/10 px-4 py-3 text-base font-medium text-danger" role="alert">
+          {err || a.error}
+        </p>
+      )}
+      <button className={`${button.primary} ${button.large} sm:w-full`} disabled={busy} type="submit">
         {busy ? 'Ingresando…' : 'Entrar'}
       </button>
     </form>

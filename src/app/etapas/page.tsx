@@ -13,7 +13,7 @@ export default function Etapas() {
     <AppPage title="Etapas del proyecto" description="Hoja de ruta para terminar todo el encargo. Hoy estamos en la etapa 1: solo lo visual, sin base de datos.">
       {stages.map((st) => (
         <Card key={st.n} title={`Etapa ${st.n} · ${st.title}`} tone={st.state === 'Esta entrega' ? 'brand' : 'plain'} action={<Badge tone={st.state === 'Esta entrega' ? 'ok' : 'neutral'}>{st.state}</Badge>}>
-          <ul className="list-disc pl-6 text-lg">{st.items.map((i) => <li key={i}>{i}</li>)}</ul>
+          <ul className="grid list-disc gap-2 pl-5 text-base leading-7">{st.items.map((i) => <li key={i}>{i}</li>)}</ul>
         </Card>))}
     </AppPage>
   );

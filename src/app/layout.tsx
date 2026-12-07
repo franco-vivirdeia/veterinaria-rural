@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 
 import { Roboto, Roboto_Slab } from 'next/font/google';
 
+import { AppShell } from '@/components/app-shell';
 import { FleetBoot } from '@/components/fleet-boot';
 import { DevBanner } from '@/components/dev-banner';
 import { SiteFooter } from '@/components/site-footer';
@@ -25,32 +26,30 @@ export async function generateMetadata(): Promise<Metadata> {
   };
 }
 
-// Roboto Slab para títulos (serif de pizarrón, pesado), Roboto para el texto.
+// Roboto Slab para títulos, Roboto para el texto.
 const heading = Roboto_Slab({
   subsets: ['latin'],
   variable: '--font-heading',
-  weight: ['500', '700', '900'],
+  weight: ['500', '600', '700'],
 });
-const body = Roboto({ subsets: ['latin'], variable: '--font-body', weight: ['400', '500', '700', '900'] });
+const body = Roboto({ subsets: ['latin'], variable: '--font-body', weight: ['400', '500', '700'] });
 const fonts = `${heading.variable} ${body.variable}`;
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html className={fonts} lang="es">
-      <body className="flex min-h-dvh flex-col bg-bone font-sans text-ink antialiased">
+      <body className="min-h-dvh bg-bone font-sans text-ink antialiased">
         <a
-          className="absolute left-2 top-2 z-50 -translate-y-24 border-2 border-line bg-white px-4 py-3 font-bold focus:translate-y-0"
+          className="absolute left-2 top-2 z-50 -translate-y-24 rounded-xl bg-white px-4 py-3 font-medium shadow-lift focus:translate-y-0"
           href="#contenido"
         >
           Saltar al contenido
         </a>
-        <SiteHeader />
-        <div className="flex-1" id="contenido" tabIndex={-1}>
+        <AppShell footer={<SiteFooter />} header={<SiteHeader />}>
           <FleetBoot apiKey={process.env.SUPABASE_PUBLISHABLE_KEY ?? ''} url={process.env.SUPABASE_URL ?? ''}>
             {children}
           </FleetBoot>
-        </div>
-        <SiteFooter />
+        </AppShell>
         <DevBanner />
       </body>
     </html>

@@ -16,22 +16,22 @@ export default function Caminos() {
   return (
     <AppPage title="Estado de caminos" description={`Una lluvia cargada bloquea los caminos de tierra de su zona para camionetas 4x2 durante ${s.config.rainHours} horas. Después se levanta sola.`}>
       <RoleGate roles={['admin', 'mostrador']} what="Estado de caminos">
-        <div className="grid gap-6 lg:grid-cols-2">
+        <div className="grid items-start gap-5 sm:gap-6 lg:grid-cols-2">
           <Card title="Cargar lluvia de hoy" tone="earth">
             <form className="grid gap-4" onSubmit={(e) => { e.preventDefault(); const r = addRain({ actor: me.id, partido, mm: Number(mm) }); setOut(r); if (r.ok) setMm(''); }}>
               <div><label className={label} htmlFor="p">Zona (partido)</label><select id="p" className={input} value={partido} onChange={(e) => setPartido(e.target.value)}>{partidos.map((p) => <option key={p}>{p}</option>)}</select></div>
               <div><label className={label} htmlFor="m">Milímetros caídos</label><input id="m" className={input} inputMode="decimal" value={mm} onChange={(e) => setMm(e.target.value)} placeholder="Por ejemplo, 40" /></div>
-              <button className={`${button.primary} ${button.large}`}>Guardar lluvia</button>
+              <button className={`${button.primary} ${button.large} sm:w-full`}>Guardar lluvia</button>
             </form>
           </Card>
           <Card title="Estado de la tierra hoy" tone="warn">
-            <ul className="grid gap-2">{partidos.map((p) => { const r = s.rains.find((x) => x.partido === p && x.at <= NOW && NOW < until(x)); return (
-              <li key={p} className="flex flex-wrap items-center justify-between gap-2 border-2 border-line p-3 text-lg"><b>{p}</b>{r ? <Badge tone="warn">Intransitable para 4x2 hasta {fmtDT(until(r))}</Badge> : <Badge tone="ok">Transitable</Badge>}</li>); })}</ul>
+            <ul className="grid gap-3">{partidos.map((p) => { const r = s.rains.find((x) => x.partido === p && x.at <= NOW && NOW < until(x)); return (
+              <li key={p} className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-white p-4 text-base"><b className="text-brand">{p}</b>{r ? <Badge tone="warn">Intransitable para 4x2 hasta {fmtDT(until(r))}</Badge> : <Badge tone="ok">Transitable</Badge>}</li>); })}</ul>
           </Card>
         </div>
         <Result out={out} />
         <Card title="Registro de lluvias" tone="plain">
-          <ul className="grid gap-2 text-lg">{[...s.rains].reverse().map((r) => <li key={r.id} className="border-b border-line/30 pb-2"><b>{r.partido}</b> · {r.mm} mm · cargada {fmtDT(r.at)} · {NOW < until(r) ? 'bloqueo activo' : 'bloqueo levantado'}</li>)}</ul>
+          <ul className="grid gap-3 text-base">{[...s.rains].reverse().map((r) => <li key={r.id} className="rounded-2xl bg-bone/70 p-4"><b className="text-brand">{r.partido}</b> · {r.mm} mm<span className="mt-1 block text-ink/75">Cargada {fmtDT(r.at)} · {NOW < until(r) ? 'bloqueo activo' : 'bloqueo levantado'}</span></li>)}</ul>
         </Card>
       </RoleGate>
     </AppPage>

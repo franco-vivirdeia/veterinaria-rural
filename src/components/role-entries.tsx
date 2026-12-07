@@ -7,67 +7,57 @@ import { useAuth, useMe } from '@/lib/fleet/store';
 
 const entries = [
   {
-    n: '01',
     role: 'Administración',
     href: '/panel',
     role_: 'admin',
     text: 'El panel completo: costos, mantenimientos, cierre mensual e historial de cambios.',
-    box: 'bg-brand text-white hover:bg-white hover:text-brand',
+    box: 'bg-brand text-white',
     dark: true,
   },
   {
-    n: '02',
     role: 'Veterinario',
     href: '/mis-salidas',
     role_: 'vet',
-    text: 'Tus salidas del día en una sola columna y con botones grandes, para usar en la manga.',
-    box: 'bg-earth text-white hover:bg-white hover:text-earth',
+    text: 'Tus salidas de la semana en una sola columna y con botones grandes, para usar en la manga.',
+    box: 'bg-earth text-white',
     dark: true,
   },
   {
-    n: '03',
     role: 'Mostrador',
     href: '/calendario',
     role_: 'mostrador',
     text: 'Calendario, salidas nuevas, urgencias y caminos. Sin costos.',
-    box: 'bg-white text-line hover:bg-line hover:text-white',
-    dark: false,
+    box: 'bg-brand text-white',
+    dark: true,
   },
 ];
 
-// "Ingresar como…": cada entrada fija el rol simulado y abre su pantalla.
+// Entrada según el rol de quien ingresó: abre su pantalla principal.
 export function RoleEntries() {
   const a = useAuth();
   const me = useMe();
-  if (a.status === 'loading') return <p className="text-xl font-bold">Cargando…</p>;
+  if (a.status === 'loading') return <p className="text-base font-medium">Cargando…</p>;
   if (a.status === 'anon') return <LoginForm />;
   const mine = entries.filter((e) => e.role_ === me.role);
   return (
-    <ul className="grid border-4 border-line bg-line ">
-      {mine.map((e, i) => (
-        <li className={i > 0 ? 'border-t-4 border-line md:border-l-4 md:border-t-0' : ''} key={e.n}>
+    <ul className="grid gap-4">
+      {mine.map((e) => (
+        <li key={e.role}>
           <Link
-            className={`${e.dark ? 'on-dark' : ''} group flex h-full min-h-56 flex-col justify-between gap-8 p-5 transition-colors sm:p-6 ${e.box}`}
+            className={`${e.dark ? 'on-dark' : ''} group flex flex-col justify-between gap-6 rounded-card p-6 shadow-lift transition active:scale-[0.99] sm:p-8 ${e.box}`}
             href={e.href}
           >
             <span>
-              <span className="font-display text-xl font-black">{e.n}</span>
-              <span className="mt-2 block break-words font-display text-4xl font-black leading-none sm:text-5xl">
+              <span className="text-sm font-medium text-white/75">Ingresaste como</span>
+              <span className="mt-1 block break-words font-display text-3xl font-bold leading-tight sm:text-4xl">
                 {e.role}
               </span>
-              <span className="mt-4 block max-w-sm text-lg leading-7">{e.text}</span>
+              <span className="mt-3 block max-w-md text-base leading-7 text-white/90">{e.text}</span>
             </span>
-            <span className="flex items-center justify-between border-t-4 border-current pt-3 text-xl font-black">
-              Entrar
-              <svg
-                aria-hidden
-                className="size-8"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth={3.5}
-                viewBox="0 0 24 24"
-              >
-                <path d="M3 12h17M13 5l7 7-7 7" strokeLinecap="square" />
+            <span className="inline-flex min-h-12 w-fit items-center gap-3 rounded-2xl bg-white px-5 text-base font-medium text-brand">
+              Entrar a mi pantalla
+              <svg aria-hidden className="size-5" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} viewBox="0 0 24 24">
+                <path d="M4 12h16M14 6l6 6-6 6" />
               </svg>
             </span>
           </Link>
