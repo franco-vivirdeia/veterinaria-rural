@@ -1,7 +1,7 @@
 -- La Rural · Flota — esquema, permisos (RLS), datos de ejemplo y usuarios de prueba.
 -- Pegar completo en Supabase > SQL Editor > Run. Se puede correr más de una vez.
 
-create extension if not exists pgcrypto;
+create extension if not exists pgcrypto with schema extensions;
 
 -- ───────── Tablas ─────────
 create table if not exists profiles (
@@ -241,7 +241,7 @@ begin
       insert into auth.users (instance_id,id,aud,role,email,encrypted_password,email_confirmed_at,
         raw_app_meta_data,raw_user_meta_data,created_at,updated_at,confirmation_token,recovery_token,email_change,email_change_token_new)
       values ('00000000-0000-0000-0000-000000000000',uid,'authenticated','authenticated',r.email,
-        crypt(r.pass,gen_salt('bf')),now(),'{"provider":"email","providers":["email"]}',
+        extensions.crypt(r.pass,extensions.gen_salt('bf')),now(),'{"provider":"email","providers":["email"]}',
         jsonb_build_object('full_name',r.name),now(),now(),'','','','');
       insert into auth.identities (id,user_id,provider_id,provider,identity_data,last_sign_in_at,created_at,updated_at)
       values (gen_random_uuid(),uid,uid::text,'email',
