@@ -4,7 +4,7 @@ import type { Config } from '@/lib/fleet/types';
 import { Result, RoleGate, useFleet, useMe, download } from '@/components/fleet-bits';
 import { AppPage, Badge, Banner, Card, DataTable, EmptyState, button, input, label, tile } from '@/components/ui';
 import { NOW, at, charge, monthKey, est, fmtDay, money, monthSummary, num, person, task, veh } from '@/lib/fleet/engine';
-import { closeMonth, resolveAdjustment, saveConfig, type Out } from '@/lib/fleet/store';
+import { closeMonth, createAdjustment, resolveAdjustment, saveConfig, type Out } from '@/lib/fleet/store';
 
 export default function CierreMensual() {
   const s = useFleet();
@@ -38,8 +38,9 @@ export default function CierreMensual() {
               cols={[
                 { head: 'Vehículo', primary: true, cell: (x) => x.v.name },
                 { head: 'Km', right: true, cell: (x) => (x.km ? num(x.km) : '—') },
-                { head: 'Costo total', right: true, cell: (x) => (x.km ? money(x.total) : '—') },
+                { head: 'Costo total', right: true, cell: (x) => (x.km || x.adj ? money(x.total) : '—') },
                 { head: 'Mantenimientos', right: true, cell: (x) => money(x.maint) },
+                { head: 'Ajustes aplicados', right: true, cell: (x) => money(x.adj) },
                 { head: '$ / km', right: true, cell: (x) => (x.perKm != null ? money(x.perKm) : '—') },
               ]}
             />)}
@@ -59,6 +60,7 @@ export default function CierreMensual() {
           <button className={button.secondary} onClick={csv} disabled={rows.length === 0}>Exportar CSV</button>
           {!closure && <button className={button.danger} onClick={() => { if (window.confirm('¿Cerrar el mes? Queda en solo lectura.')) void closeMonth({ actor: me.id, month }).then(setOut); }}>Cerrar el mes</button>}
         </div>
+        {closure && <AdjustmentForm closureId={closure.id} month={month} />}
         {adjs.length > 0 && <Card title="Ajustes vinculados al cierre" tone="warn">
           <ul className="grid gap-3">{adjs.map((a) => <li key={a.id} className={`${tile} bg-white text-base leading-7`}><Badge tone={a.status === 'pendiente' ? 'warn' : a.status === 'aplicado' ? 'ok' : 'neutral'}>{a.status}</Badge> {veh(s, a.vehicleId)!.name} · {money(a.amount)} · {a.reason} <span className="text-sm text-ink/75">(propuesto por {person(s, a.createdBy)?.name})</span>
             {a.status === 'pendiente' && <div className="mt-3 grid grid-cols-2 gap-2 sm:flex"><button className={button.primary} onClick={() => void resolveAdjustment({ actor: me.id, adjId: a.id, apply: true }).then(setOut)}>Aplicar ajuste</button><button className={button.secondary} onClick={() => void resolveAdjustment({ actor: me.id, adjId: a.id, apply: false }).then(setOut)}>Rechazar</button></div>}</li>)}</ul>
@@ -70,6 +72,39 @@ export default function CierreMensual() {
         <ConfigCard />
       </RoleGate>
     </AppPage>
+  );
+}
+
+function AdjustmentForm({ closureId, month }: { closureId: string; month: string }) {
+  const s = useFleet();
+  const me = useMe();
+  const [vehicle, setVehicle] = useState('');
+  const [amount, setAmount] = useState('');
+  const [reason, setReason] = useState('');
+  const [out, setOut] = useState<Out | null>(null);
+  const [busy, setBusy] = useState(false);
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const n = Number(amount.replace(',', '.'));
+    if (!vehicle || !Number.isFinite(n) || n === 0 || !reason.trim()) { setOut({ ok: false, message: 'Completá vehículo, un monto distinto de 0 y el motivo.' }); return; }
+    setBusy(true);
+    const r = await createAdjustment({ actor: me.id, closureId, vehicleId: vehicle, amount: n, reason: reason.trim() });
+    setBusy(false);
+    setOut(r);
+    if (r.ok) { setAmount(''); setReason(''); }  // si falla, lo escrito queda en el formulario
+  };
+  return (
+    <Card title={`Cargar un ajuste al cierre de ${month}`} tone="plain">
+      <form className="grid gap-4 sm:grid-cols-2" onSubmit={submit}>
+        <div><label className={label} htmlFor="aj-veh">Vehículo</label>
+          <select id="aj-veh" className={input} value={vehicle} onChange={(e) => setVehicle(e.target.value)}><option value="">Elegí un vehículo</option>{s.vehicles.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}</select></div>
+        <div><label className={label} htmlFor="aj-monto">Monto ($, negativo si descuenta)</label><input id="aj-monto" className={input} inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} /></div>
+        <div className="sm:col-span-2"><label className={label} htmlFor="aj-motivo">Motivo (obligatorio)</label><input id="aj-motivo" className={input} value={reason} onChange={(e) => setReason(e.target.value)} /></div>
+        <div className="sm:col-span-2"><button className={`${button.primary} w-full sm:w-auto`} disabled={busy}>{busy ? 'Guardando…' : 'Cargar ajuste pendiente'}</button></div>
+      </form>
+      <div className="mt-4"><Result out={out} /></div>
+      <p className="mt-3 text-sm text-ink/75">Queda pendiente y vinculado al cierre; no cambia el mes cerrado. Solo los ajustes aplicados suman al costo por vehículo.</p>
+    </Card>
   );
 }
 

@@ -5,8 +5,7 @@ import { useSyncExternalStore } from 'react';
 import {
   ACTIVE, DAYS, H, NOW, dayKey, est, estKm, evaluate, fmtDT, freeze, hashOf, monthKey, person, planUrgent, spans, task, veh,
 } from './engine';
-import { demoRows, emptyState, loadAll } from './db';
-import { seedState } from './seed';
+import { emptyState, loadAll } from './db';
 import { initSupabase, sb } from './supabase';
 import type { Config, Draft, Maintenance, Person, Reason, State, Trip, Vehicle, Equipment, Establishment, Proposal, PlanChange } from './types';
 
@@ -75,35 +74,6 @@ export async function signOut() {
   setAuth({ status: 'anon', userId: '', notice: '' });
 }
 
-/** Carga las salidas, lluvias, ausencias y demás datos de ejemplo en la base (solo administración, solo si no hay salidas). */
-export async function loadDemoData(): Promise<Out> {
-  const cur = state;
-  if (meNow().role !== 'admin') return { ok: false, message: 'Solo Administración puede cargar los datos de ejemplo.' };
-  if (cur.trips.length) return { ok: false, message: 'Ya hay salidas cargadas: no se pisa nada.' };
-  const d = seedState();
-  const byName = (frag: string) => cur.people.find((p) => p.role === 'vet' && p.name.includes(frag))?.id;
-  const map: Record<string, string | undefined> = {
-    adm: cur.people.find((p) => p.role === 'admin')?.id, mos: cur.people.find((p) => p.role === 'mostrador')?.id,
-    vet1: byName('Ferreyra'), vet2: byName('Benítez'), vet3: byName('Ibarra'),
-  };
-  if (Object.values(map).some((v) => !v)) return { ok: false, message: 'Faltan usuarios de prueba en la base: no se pueden cargar los datos de ejemplo.' };
-  const m = (id: string) => (id in map ? map[id]! : id);
-  const next: State = {
-    ...cur,
-    rains: d.rains.map((r) => ({ ...r, actor: m(r.actor) })),
-    absences: d.absences.map((a) => ({ ...a, vetId: m(a.vetId) })),
-    trips: d.trips.map((t) => ({ ...t, vetId: m(t.vetId), createdBy: m(t.createdBy), commandId: undefined })),
-    closures: d.closures.map((c) => ({ ...c, by: m(c.by) })),
-    adjustments: d.adjustments.map((a) => ({ ...a, createdBy: m(a.createdBy) })),
-    maintLogs: d.maintLogs,
-    proposals: d.proposals.map((p) => ({ ...p, createdBy: m(p.createdBy), decidedBy: p.decidedBy ? m(p.decidedBy) : undefined })),
-    decisions: d.decisions.map((x) => ({ ...x, actor: m(x.actor) })),
-    commands: d.commands.map((c) => ({ ...c, actor: m(c.actor) })),
-    events: d.events,
-  };
-  return rpcCommand('load_demo_data', { p_data: demoRows(next) }, { payload: { demo: true } });
-}
-
 export type Out<T = unknown> = { ok: boolean; message: string; data?: T; reasons?: Reason[]; replay?: boolean };
 
 
@@ -160,7 +130,8 @@ async function rpcCommand(fn: string, args: Record<string, unknown>, cmd: { id?:
   if (error) {
     console.error(`${fn}:`, error.message);
     const missing = /could not find|does not exist|schema cache/i.test(error.message);
-    return { ok: false, message: missing ? `Falta correr supabase/${fn === 'close_trip' || fn === 'close_month' || fn === 'transfer_equip' || fn === 'apply_plan' || fn === 'reject_plan' ? 'etapa5' : 'etapa6'}.sql en la base: todavía no se puede hacer esto.` : `No se pudo guardar: ${error.message}.` };
+    const file = fn === 'close_trip' || fn === 'close_month' || fn === 'transfer_equip' || fn === 'apply_plan' || fn === 'reject_plan' ? 'etapa5' : fn === 'create_adjustment' || fn === 'reset_demo_data' ? 'etapa7' : 'etapa6';
+    return { ok: false, message: missing ? `Falta correr supabase/${file}.sql en la base: todavía no se puede hacer esto.` : `No se pudo guardar: ${error.message}.` };
   }
   const r = data as { ok: boolean; message: string; replay?: boolean; problems?: string[] };
   await refresh();
@@ -215,6 +186,18 @@ export function equipLocation(s: State, equipId: string) {
 
 export function resolveAdjustment(a: { id?: string; actor: string; adjId: string; apply: boolean }) {
   return rpcCommand('resolve_adjustment', { p_adj: a.adjId, p_apply: a.apply }, { id: a.id, payload: a });
+}
+
+/** Administración carga un ajuste pendiente vinculado a un cierre; no toca nada del mes cerrado. */
+export function createAdjustment(a: { id?: string; actor: string; closureId: string; vehicleId: string; amount: number; reason: string }) {
+  return rpcCommand('create_adjustment', { p_closure: a.closureId, p_vehicle: a.vehicleId, p_amount: a.amount, p_reason: a.reason }, { id: a.id, payload: a });
+}
+
+/** Reinicio de la demo (solo administración): borra lo cargado y vuelve a cargar los datos de ejemplo desde la base. */
+export function resetDemoData(): Promise<Out> {
+  const me = meNow();
+  if (me.role !== 'admin') return Promise.resolve({ ok: false, message: 'Solo Administración puede reiniciar los datos de ejemplo.' });
+  return rpcCommand('reset_demo_data', {}, { id: `reset-${Date.now()}`, payload: { demo: 'reset' } });
 }
 
 export function saveConfig(a: { id?: string; actor: string; config: Config }) {

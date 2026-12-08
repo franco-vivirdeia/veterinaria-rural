@@ -197,7 +197,7 @@ export function monthSummary(s: State, month: string) {
     const adj = s.adjustments.filter((a) => a.vehicleId === v.id && a.status === 'aplicado' && s.closures.find((c) => c.id === a.closureId)?.month === month).reduce((a, x) => a + x.amount, 0);
     const reservedDays = new Set(trips.filter((t) => t.vehicleId === v.id && ACTIVE.includes(t.status)).map((t) => dayKey(t.start))).size;
     const total = tripCosts + maint + adj;
-    return { v, km, trips: mine.length, tripCosts, maint, total, perKm: km > 0 ? total / km : null, reservedDays, pctDays: reservedDays > 0 ? reservedDays / days : null, charged: mine.reduce((a, t) => a + t.frozen!.charge, 0) };
+    return { v, km, trips: mine.length, tripCosts, maint, adj, total, perKm: km > 0 ? total / km : null, reservedDays, pctDays: reservedDays > 0 ? reservedDays / days : null, charged: mine.reduce((a, t) => a + t.frozen!.charge, 0) };
   });
   const byVet = s.people.filter((p) => p.role === 'vet').map((p) => ({ p, km: done.filter((t) => t.vetId === p.id).reduce((a, t) => a + t.frozen!.km, 0), trips: done.filter((t) => t.vetId === p.id).length }));
   const producers = new Map<string, { trips: number; km: number; charge: number }>();
