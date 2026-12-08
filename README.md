@@ -80,7 +80,7 @@ Valores de ejemplo de la configuración: $1.100 por km, mínimo $25.000, recargo
 5. **Correr en tu máquina:** `npm install` y `npm run dev`; abrí http://localhost:3100.
 6. **Datos de ejemplo:** vienen de `seed.sql` (paso 8). El botón **Reiniciar datos de ejemplo** (pie de la página, solo Administración) borra lo cargado y vuelve a cargar la demo; pide confirmación.
 
-**URL de previsualización:** _(pegá acá la dirección de la vista previa)_
+**URL de previsualización:** https://veterinaria-rural.webapp-project.com
 
 ## Pruebas
 
@@ -94,9 +94,18 @@ Valores de ejemplo de la configuración: $1.100 por km, mínimo $25.000, recargo
 
 ### Resultados observados
 
-_(Pegá acá la salida real de `npm test`, con fecha y hora. Mientras esté vacío, ninguna prueba de base de datos figura como ejecutada.)_
+Ejecutado el 2026-12-08 20:23 UTC (`npm test`, contra la base de Supabase real):
 
 ```
+> nextjs-startum-template-v2@0.0.0 test
+> vitest run
+
+ RUN  v4.1.11 /app/user-project
+
+ Test Files  2 passed (2)
+      Tests  21 passed (21)
+   Start at  20:23:44
+   Duration  25.87s (transform 250ms, setup 0ms, import 438ms, tests 25.50s, environment 0ms)
 ```
 
 ## Dónde se cambian los valores

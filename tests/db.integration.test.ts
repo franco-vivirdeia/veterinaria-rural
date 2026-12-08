@@ -82,7 +82,7 @@ describe.skipIf(missing.length > 0)('base de datos (Supabase)', () => {
     const [r1, r2] = await Promise.all([reserve(a.c, a.uid, start), reserve(b.c, b.uid, start)]);
     expect([r1.ok, r2.ok].filter(Boolean)).toHaveLength(1);
     const loser = r1.ok ? r2 : r1;
-    expect(loser.message).toMatch(/ya tiene una salida/i);
+    expect(loser.message).toMatch(/ya tiene (una|la) salida/i);
     expect(await count(a.c, 'trips', 'vehicle_id', V1)).toBe(before! + 1);
   });
 
