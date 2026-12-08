@@ -33,7 +33,7 @@ export default function Mantenimientos() {
                       </div>
                       <button className={`${button.secondary} sm:shrink-0`} onClick={() => { setOpen(open === m.id ? null : m.id); setKm(String(v.km)); setCost(''); }}>Registrar hecho</button></div>
                     {open === m.id && (
-                      <form className="mt-4 grid gap-3 rounded-2xl bg-white p-4 sm:grid-cols-3" onSubmit={(e) => { e.preventDefault(); const r = registerMaintenance({ actor: me.id, vehicleId: v.id, mId: m.id, km: Number(km), cost: Number(cost) || 0 }); setOut(r); if (r.ok) setOpen(null); }}>
+                      <form className="mt-4 grid gap-3 rounded-2xl bg-white p-4 sm:grid-cols-3" onSubmit={(e) => { e.preventDefault(); void registerMaintenance({ actor: me.id, vehicleId: v.id, mId: m.id, km: Number(km), cost: Number(cost) || 0 }).then((r) => { setOut(r); if (r.ok) setOpen(null); }); }}>
                         <div><label className={label} htmlFor={`k${m.id}`}>Kilómetros al hacerlo</label><input id={`k${m.id}`} className={input} inputMode="numeric" value={km} onChange={(e) => setKm(e.target.value)} /></div>
                         <div><label className={label} htmlFor={`c${m.id}`}>Costo ($)</label><input id={`c${m.id}`} className={input} inputMode="numeric" value={cost} onChange={(e) => setCost(e.target.value)} /></div>
                         <div className="flex items-end"><button className={`${button.primary} w-full`}>Guardar</button></div>

@@ -15,7 +15,7 @@ export function ResetDemoButton() {
     <div className="grid gap-2">
       <button
         className="inline-flex min-h-12 items-center justify-center rounded-2xl bg-white/15 px-5 py-2 text-base font-medium text-white transition-colors hover:bg-white/25"
-        onClick={() => setMsg(loadDemoData().message)}
+        onClick={() => void loadDemoData().then((r) => setMsg(r.message))}
         type="button"
       >
         Cargar salidas de ejemplo

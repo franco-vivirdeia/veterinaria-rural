@@ -5,7 +5,7 @@ import { useSyncExternalStore } from 'react';
 import {
   ACTIVE, DAYS, H, NOW, dayKey, est, estKm, evaluate, fmtDT, freeze, hashOf, monthKey, person, planUrgent, spans, task, veh,
 } from './engine';
-import { emptyState, loadAll, persist } from './db';
+import { demoRows, emptyState, loadAll } from './db';
 import { seedState } from './seed';
 import { initSupabase, sb } from './supabase';
 import type { Config, Draft, Maintenance, Person, Reason, State, Trip, Vehicle, Equipment, Establishment, Proposal, PlanChange } from './types';
@@ -75,20 +75,8 @@ export async function signOut() {
   setAuth({ status: 'anon', userId: '', notice: '' });
 }
 
-/** Guarda en la base lo que cambió; si falla, avisa y vuelve a leer la base para que la pantalla muestre lo real. */
-function commit(prev: State, next: State) {
-  state = next;
-  emit();
-  void persist(prev, next, meNow()).then(async (err) => {
-    if (!err) return;
-    console.error('No se pudo guardar:', err);
-    await refresh();
-    setAuth({ notice: `No se pudo guardar el cambio (${err}). Se recargaron los datos de la base.` });
-  }).catch(() => setAuth({ notice: 'No se pudo guardar el cambio: sin conexión con la base.' }));
-}
-
 /** Carga las salidas, lluvias, ausencias y demás datos de ejemplo en la base (solo administración, solo si no hay salidas). */
-export function loadDemoData(): Out {
+export async function loadDemoData(): Promise<Out> {
   const cur = state;
   if (meNow().role !== 'admin') return { ok: false, message: 'Solo Administración puede cargar los datos de ejemplo.' };
   if (cur.trips.length) return { ok: false, message: 'Ya hay salidas cargadas: no se pisa nada.' };
@@ -113,49 +101,14 @@ export function loadDemoData(): Out {
     commands: d.commands.map((c) => ({ ...c, actor: m(c.actor) })),
     events: d.events,
   };
-  commit(cur, next);
-  return { ok: true, message: 'Datos de ejemplo cargados en la base.' };
+  return rpcCommand('load_demo_data', { p_data: demoRows(next) }, { payload: { demo: true } });
 }
 
 export type Out<T = unknown> = { ok: boolean; message: string; data?: T; reasons?: Reason[]; replay?: boolean };
-type Fn<T> = (s: State) => { ok: boolean; message: string; next?: State; data?: T; reasons?: Reason[]; events?: { entity: string; entityId: string; from: string; to: string; effect: string; reason?: string }[] };
-type Meta = { id?: string; type: string; entity: string; actor: string; expectedRev?: number | null; payload: unknown };
 
-export function command<T = unknown>(m: Meta, fn: Fn<T>): Out<T> {
-  const cur = getState();
-  const hash = hashOf(m.payload);
-  const id = m.id ?? `cmd-${hash}-${Math.floor(Date.now() / 60_000)}`;
-  const prev = cur.commands.find((c) => c.id === id && c.status === 'aplicado');
-  if (prev) {
-    if (prev.hash !== hash) return { ok: false, message: `El id de comando ${id} ya se usó con otros datos: se rechaza sin cambios.` };
-    return { ok: true, message: `${prev.message} (Comando repetido: no se duplicó nada.)`, replay: true };
-  }
-  const base = { id, type: m.type, entity: m.entity, actor: m.actor, at: Date.now(), expectedRev: m.expectedRev ?? null, payload: JSON.stringify(m.payload), hash };
-  const reject = (message: string, next?: State, reasons?: Reason[]): Out<T> => {
-    const s = next ?? cur;
-    commit(cur, { ...s, commands: [...s.commands, { ...base, id: `${id}!${Date.now().toString(36)}`, status: 'rechazado', rev: null, message }] });
-    return { ok: false, message, reasons };
-  };
-  if (m.expectedRev != null && m.expectedRev !== cur.rev)
-    return reject(`La agenda cambió (revisión ${cur.rev}, esperabas ${m.expectedRev}). Recargá y volvé a intentar: no se tocó nada.`);
-  const r = fn(cur);
-  if (!r.ok) return reject(r.message, r.next, r.reasons);
-  const rev = cur.rev + 1;
-  const s = r.next ?? cur;
-  commit(cur, {
-    ...s, rev,
-    commands: [...s.commands, { ...base, status: 'aplicado', rev, message: r.message }],
-    events: [...s.events, ...(r.events ?? []).map((e, i) => ({ ...e, id: `ev-${Date.now().toString(36)}${i}${Math.random().toString(36).slice(2, 5)}`, commandId: id, at: Date.now() }))],
-  });
-  return { ok: true, message: r.message, data: r.data };
-}
 
 export const monthClosed = (s: State, month: string) => s.closures.some((c) => c.month === month);
-const nextTripId = (s: State) => `S-${String(Math.max(0, ...s.trips.map((t) => Number(/^S-(\d+)$/.exec(t.id)?.[1] ?? 0))) + 1).padStart(3, '0')}`;
-const uid = (p: string) => `${p}${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
 const reasonText = (rs: Reason[]) => rs.map((r) => r.text).join(' ');
-const can = (s: State, actor: string, roles: string[]) => roles.includes(person(s, actor)?.role ?? '');
-const NO = (what: string) => ({ ok: false, message: `Tu rol no puede ${what}.` });
 
 /** Reserva en la base, en una sola operación: la base valida y confirma todo o nada (etapa 4). */
 async function reserveOnServer(a: { id?: string; actor: string; vetId: string; draft: Draft; vehicleId: string | null; equipIds: string[]; displace: string[]; urgent: boolean }): Promise<Out<string>> {
@@ -192,24 +145,9 @@ export async function createUrgent(a: { id?: string; actor: string; vetId: strin
   return reserveOnServer({ ...a, draft: { ...a.draft, priority: 1, urgent: true }, vehicleId: plan.vehicleId, equipIds: plan.equipIds, displace: plan.mode === 'displace' ? plan.displaced.map((d) => d.id) : [], urgent: true });
 }
 
-/** Si un vehículo dejó de ser apto, sus reservas futuras pasan a En revisión. */
-function revalidate(s: State, vehicleId: string): State {
-  const trips = s.trips.map((t) => {
-    if (t.vehicleId !== vehicleId || t.status !== 'Confirmada' || t.start < NOW) return t;
-    const ev = evaluate(s, { estId: t.estId, taskId: t.taskId, start: t.start, hours: t.hours, equip: [], priority: t.priority, urgent: t.urgent }, vehicleId, { ignore: new Set([t.id]) });
-    const hard = ev.reasons.filter((r) => ['estado', 'mant-km', 'mant-fecha', 'mant-limite'].includes(r.code));
-    return hard.length ? { ...t, status: 'En revisión' as const, prevVehicleId: vehicleId, vehicleId: null, equipIds: [], reason: reasonText(hard) } : t;
-  });
-  return { ...s, trips };
-}
 
-export function startTrip(a: { actor: string; id: string }) {
-  return command({ type: 'salir', entity: 'Salida', actor: a.actor, payload: a }, (s) => {
-    const t = s.trips.find((x) => x.id === a.id);
-    if (!t || t.status !== 'Confirmada') return { ok: false, message: 'Solo una salida Confirmada puede pasar a En curso.' };
-    if (t.vetId !== a.actor && !can(s, a.actor, ['admin'])) return { ok: false, message: 'Solo podés mover tus propias salidas.' };
-    return { ok: true, message: `Salida ${t.id} en curso.`, next: { ...s, trips: s.trips.map((x) => (x.id === t.id ? { ...x, status: 'En curso' as const } : x)) }, events: [{ entity: 'Salida', entityId: t.id, from: 'Confirmada', to: 'En curso', effect: 'Salió de la veterinaria' }] };
-  });
+export function startTrip(a: { id?: string; actor: string; tripId: string }) {
+  return rpcCommand('start_trip', { p_trip: a.tripId }, { id: a.id, payload: a });
 }
 
 /** Llama a una función de la base que valida y guarda todo en una sola operación (etapa 5), y vuelve a leer los datos. */
@@ -222,7 +160,7 @@ async function rpcCommand(fn: string, args: Record<string, unknown>, cmd: { id?:
   if (error) {
     console.error(`${fn}:`, error.message);
     const missing = /could not find|does not exist|schema cache/i.test(error.message);
-    return { ok: false, message: missing ? 'Falta correr supabase/etapa5.sql en la base: todavía no se puede hacer esto.' : `No se pudo guardar: ${error.message}.` };
+    return { ok: false, message: missing ? `Falta correr supabase/${fn === 'close_trip' || fn === 'close_month' || fn === 'transfer_equip' || fn === 'apply_plan' || fn === 'reject_plan' ? 'etapa5' : 'etapa6'}.sql en la base: todavía no se puede hacer esto.` : `No se pudo guardar: ${error.message}.` };
   }
   const r = data as { ok: boolean; message: string; replay?: boolean; problems?: string[] };
   await refresh();
@@ -245,52 +183,27 @@ export function rejectProposal(a: { actor: string; proposalId: string; reason: s
   return rpcCommand('reject_plan', { p_proposal: a.proposalId, p_reason: a.reason }, { payload: a });
 }
 
-export function addRain(a: { actor: string; partido: string; mm: number }) {
-  return command({ type: 'cargar-lluvia', entity: 'Lluvia', actor: a.actor, payload: a }, (s) => {
-    if (!can(s, a.actor, ['admin', 'mostrador'])) return NO('cargar lluvia');
-    if (!(a.mm > 0)) return { ok: false, message: 'Los milímetros tienen que ser más de 0.' };
-    const id = uid('r');
-    return { ok: true, message: `Lluvia de ${a.mm} mm en ${a.partido}: tierra intransitable para 4x2 por ${s.config.rainHours} h.`, next: { ...s, rains: [...s.rains, { id, partido: a.partido, mm: a.mm, at: NOW, actor: a.actor }] },
-      events: [{ entity: 'Lluvia', entityId: id, from: '—', to: 'Cargada', effect: `Tierra de ${a.partido} bloqueada para 4x2` }] };
-  });
+export function addRain(a: { id?: string; actor: string; partido: string; mm: number }) {
+  return rpcCommand('add_rain', { p_partido: a.partido, p_mm: a.mm }, { id: a.id, payload: a });
 }
 
-export function saveVehicle(a: { actor: string; vehicle: Vehicle }) {
-  return command({ type: 'editar-vehiculo', entity: 'Vehículo', actor: a.actor, payload: a }, (s) => {
-    if (!can(s, a.actor, ['admin'])) return NO('editar vehículos');
-    const exists = s.vehicles.some((v) => v.id === a.vehicle.id);
-    let next = { ...s, vehicles: exists ? s.vehicles.map((v) => (v.id === a.vehicle.id ? a.vehicle : v)) : [...s.vehicles, a.vehicle] };
-    next = revalidate(next, a.vehicle.id);
-    return { ok: true, message: `${a.vehicle.name} guardado.`, next, events: [{ entity: 'Vehículo', entityId: a.vehicle.id, from: exists ? veh(s, a.vehicle.id)!.status : '—', to: a.vehicle.status, effect: 'Ficha actualizada' }] };
-  });
+export function saveVehicle(a: { id?: string; actor: string; vehicle: Vehicle }) {
+  const v = a.vehicle;
+  const p_vehicle = { id: v.id, name: v.name, plate: v.plate, model: v.model, traction: v.traction, km: v.km, l100: v.l100, daily: v.daily, fixed_equip: v.fixedEquip, status: v.status, allowed_roads: v.allowedRoads, workshop_until: v.workshopUntil ? new Date(v.workshopUntil).toISOString() : null, status_note: v.statusNote ?? null };
+  return rpcCommand('save_vehicle', { p_vehicle }, { id: a.id, payload: a });
 }
 
-export function registerMaintenance(a: { actor: string; vehicleId: string; mId: string; km: number; cost: number }) {
-  return command({ type: 'mantenimiento-hecho', entity: 'Mantenimiento', actor: a.actor, payload: a }, (s) => {
-    if (!can(s, a.actor, ['admin'])) return NO('registrar mantenimientos');
-    const m = s.maintenances.find((x) => x.id === a.mId);
-    if (!m || !(a.km > 0)) return { ok: false, message: 'Cargá los kilómetros del mantenimiento.' };
-    const upd: Maintenance = { ...m, dueKm: m.intervalKm ? a.km + m.intervalKm : m.dueKm, dueDate: m.intervalDays ? NOW + m.intervalDays * 24 * H : m.dueDate };
-    return { ok: true, message: `${m.type} registrado: el contador arranca desde ${a.km.toLocaleString('es-AR')} km.`,
-      next: { ...s, maintenances: s.maintenances.map((x) => (x.id === m.id ? upd : x)), maintLogs: [...s.maintLogs, { id: uid('l'), vehicleId: m.vehicleId, type: m.type, date: NOW, km: a.km, cost: a.cost }] },
-      events: [{ entity: 'Mantenimiento', entityId: m.id, from: 'Vencido o próximo', to: 'Al día', effect: `Nuevo vencimiento: ${upd.dueKm ?? ''} km` }] };
-  });
+export function registerMaintenance(a: { id?: string; actor: string; vehicleId: string; mId: string; km: number; cost: number }) {
+  return rpcCommand('register_maintenance', { p_maint: a.mId, p_km: a.km, p_cost: a.cost }, { id: a.id, payload: a });
 }
 
-export function saveEstablishment(a: { actor: string; e: Establishment }) {
-  return command({ type: 'editar-establecimiento', entity: 'Establecimiento', actor: a.actor, payload: a }, (s) => {
-    if (!can(s, a.actor, ['admin', 'mostrador'])) return NO('editar establecimientos');
-    if (!a.e.name.trim() || !(a.e.km > 0)) return { ok: false, message: 'Poné nombre y una distancia mayor a 0 km.' };
-    const exists = s.establishments.some((x) => x.id === a.e.id);
-    return { ok: true, message: `${a.e.name} guardado.`, next: { ...s, establishments: exists ? s.establishments.map((x) => (x.id === a.e.id ? a.e : x)) : [...s.establishments, a.e] } };
-  });
+export function saveEstablishment(a: { id?: string; actor: string; e: Establishment }) {
+  const p_est = { id: a.e.id, name: a.e.name, partido: a.e.partido, km: a.e.km, road: a.e.road, producer: a.e.producer };
+  return rpcCommand('save_establishment', { p_est }, { id: a.id, payload: a });
 }
 
-export function setEquipStatus(a: { actor: string; id: string; status: Equipment['status'] }) {
-  return command({ type: 'estado-equipo', entity: 'Equipo', actor: a.actor, payload: a }, (s) => {
-    if (!can(s, a.actor, ['admin'])) return NO('cambiar el estado de un equipo');
-    return { ok: true, message: 'Estado del equipo actualizado.', next: { ...s, equipment: s.equipment.map((q) => (q.id === a.id ? { ...q, status: a.status } : q)) } };
-  });
+export function setEquipStatus(a: { id?: string; actor: string; equipId: string; status: Equipment['status'] }) {
+  return rpcCommand('set_equip_status', { p_equip: a.equipId, p_status: a.status }, { id: a.id, payload: a });
 }
 
 export function equipLocation(s: State, equipId: string) {
@@ -300,20 +213,14 @@ export function equipLocation(s: State, equipId: string) {
 
 
 
-export function resolveAdjustment(a: { actor: string; id: string; apply: boolean }) {
-  return command({ type: 'ajuste-cierre', entity: 'Ajuste', actor: a.actor, payload: a }, (s) => {
-    if (!can(s, a.actor, ['admin'])) return NO('resolver ajustes');
-    const aj = s.adjustments.find((x) => x.id === a.id);
-    if (!aj || aj.status !== 'pendiente') return { ok: false, message: 'El ajuste ya fue resuelto.' };
-    return { ok: true, message: a.apply ? 'Ajuste aplicado como movimiento vinculado al cierre.' : 'Ajuste rechazado.', next: { ...s, adjustments: s.adjustments.map((x) => (x.id === a.id ? { ...x, status: a.apply ? 'aplicado' : 'rechazado' } : x)) } };
-  });
+export function resolveAdjustment(a: { id?: string; actor: string; adjId: string; apply: boolean }) {
+  return rpcCommand('resolve_adjustment', { p_adj: a.adjId, p_apply: a.apply }, { id: a.id, payload: a });
 }
 
-export function saveConfig(a: { actor: string; config: Config }) {
-  return command({ type: 'configuracion', entity: 'Configuración', actor: a.actor, payload: a }, (s) => {
-    if (!can(s, a.actor, ['admin'])) return NO('cambiar la configuración');
-    return { ok: true, message: 'Configuración guardada. Las salidas cerradas conservan sus precios.', next: { ...s, config: a.config } };
-  });
+export function saveConfig(a: { id?: string; actor: string; config: Config }) {
+  const k = a.config;
+  const p_config = { price_per_km: k.pricePerKm, min_charge: k.minCharge, night_surcharge: k.nightSurcharge, fuel_price: k.fuelPrice, rain_hours: k.rainHours, warn_pct: k.warnPct, speed_asphalt: k.speedAsphalt, speed_dirt: k.speedDirt, night_from: k.nightFrom, night_to: k.nightTo };
+  return rpcCommand('save_config', { p_config }, { id: a.id, payload: a });
 }
 
 // ---------- Comparación de planes ----------
@@ -373,32 +280,17 @@ export function exceptions(s: State): Exc[] {
   return out;
 }
 
-export function resolveException(a: { actor: string; ex: Exc; action: 'vehiculo' | 'veterinario' | 'mantener' | 'reprogramar'; target?: string; reason: string }) {
-  return command({ type: 'resolver-excepcion', entity: 'Excepción', actor: a.actor, payload: { ...a, ex: a.ex.key } }, (s) => {
-    if (!can(s, a.actor, ['admin', 'mostrador'])) return NO('aplicar una solución (solo coordinación o administración)');
-    if (!a.reason.trim()) return { ok: false, message: 'Escribí el motivo: toda decisión queda registrada.' };
-    const t = s.trips.find((x) => x.id === a.ex.tripId)!;
-    let nt: Trip = t;
-    let change = '';
-    if (a.action === 'vehiculo') {
-      const ev = evaluate(s, { ...draftOf(t), equip: task(s, t.taskId).equip }, a.target!, { ignore: new Set([t.id]) });
-      if (!ev.ok) return { ok: false, message: `La alternativa ya no es viable: ${reasonText(ev.reasons)}`, reasons: ev.reasons };
-      nt = { ...t, vehicleId: a.target!, equipIds: ev.equipIds, status: 'Confirmada', reason: undefined };
-      change = `${veh(s, t.vehicleId ?? t.prevVehicleId)?.name ?? '—'} → ${veh(s, a.target)!.name}`;
-    } else if (a.action === 'veterinario') {
-      nt = { ...t, vetId: a.target! };
-      change = `${person(s, t.vetId)!.name} → ${person(s, a.target!)!.name}`;
-    } else if (a.action === 'mantener') {
-      nt = { ...t, demandNote: undefined };
-      change = 'Se acepta el cambio de demanda y se mantiene la reserva';
-    } else {
-      nt = { ...t, status: 'Reprogramada', prevVehicleId: t.vehicleId ?? t.prevVehicleId, vehicleId: null, equipIds: [], reason: a.reason };
-      change = 'Pasa a Reprogramada';
-    }
-    return { ok: true, message: `Decisión registrada para ${t.id}.`, next: { ...s, trips: s.trips.map((x) => (x.id === t.id ? nt : x)),
-      decisions: [...s.decisions, { id: uid('d'), exceptionKey: a.ex.key, tripId: t.id, actor: a.actor, reason: a.reason, change, at: NOW }] },
-      events: [{ entity: 'Salida', entityId: t.id, from: t.status, to: nt.status, effect: change, reason: a.reason }] };
-  });
+export function resolveException(a: { id?: string; actor: string; ex: Exc; action: 'vehiculo' | 'veterinario' | 'mantener' | 'reprogramar'; target?: string; reason: string }) {
+  const s = getState();
+  const t = s.trips.find((x) => x.id === a.ex.tripId);
+  // Para cambiar de vehículo, el motor elige los equipos; la base vuelve a validar todo antes de guardar.
+  let equip: string[] = [];
+  if (a.action === 'vehiculo' && t && a.target) {
+    const ev = evaluate(s, { ...draftOf(t), equip: task(s, t.taskId).equip }, a.target, { ignore: new Set([t.id]) });
+    if (!ev.ok) return Promise.resolve<Out>({ ok: false, message: `La alternativa ya no es viable: ${reasonText(ev.reasons)}`, reasons: ev.reasons });
+    equip = ev.equipIds;
+  }
+  return rpcCommand('resolve_exception', { p_key: a.ex.key, p_trip: a.ex.tripId, p_action: a.action, p_target: a.target ?? null, p_equip: equip, p_reason: a.reason }, { id: a.id, payload: { ...a, ex: a.ex.key } });
 }
 
 export function dayLabel(ms: number) { return `${DAYS[new Date(ms - 3 * H).getUTCDay()]} ${dayKey(ms).slice(8)}`; }

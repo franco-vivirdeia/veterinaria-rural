@@ -28,7 +28,7 @@ export default function Equipos() {
               {q.only4x4 && <p className="mt-3"><Badge tone="earth">Solo 4x4</Badge></p>}
               {me.role === 'admin' && (
                 <div className="mt-4"><label className={label} htmlFor={`e${q.id}`}>Estado administrativo</label>
-                  <select id={`e${q.id}`} className={input} value={q.status} onChange={(e) => setOut(setEquipStatus({ actor: me.id, id: q.id, status: e.target.value as EquipStatus }))}>
+                  <select id={`e${q.id}`} className={input} value={q.status} onChange={(e) => void setEquipStatus({ actor: me.id, equipId: q.id, status: e.target.value as EquipStatus }).then(setOut)}>
                     {['Apto', 'En revisión', 'Fuera de servicio'].map((x) => <option key={x}>{x}</option>)}</select></div>)}
               {canMove && (
                 <form className="mt-5 grid gap-3 rounded-2xl bg-bone/70 p-4" onSubmit={(e) => { e.preventDefault(); void transferEquip({ actor: me.id, equipId: q.id, toVehicleId: tr, day: Date.parse(`${day}T00:00:00-03:00`) }).then(setOut); }}>

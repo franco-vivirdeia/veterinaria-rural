@@ -38,7 +38,7 @@ export default function MisSalidas() {
                 {t.reason && <p className="mt-3 rounded-2xl bg-danger/10 px-4 py-3 text-base font-medium text-danger">Motivo: {t.reason}</p>}
                 {t.frozen && <p className="mt-3 rounded-2xl bg-bone/80 px-4 py-3 text-base">Cerrada: {t.realKm} km reales · traslado {money(t.frozen.charge)}</p>}
                 <div className="mt-5 grid gap-3">
-                  {t.status === 'Confirmada' && <button className={`${button.primary} ${button.large} sm:w-full`} onClick={() => setOut(startTrip({ actor: me.id, id: t.id }))}>Salí hacia el campo</button>}
+                  {t.status === 'Confirmada' && <button className={`${button.primary} ${button.large} sm:w-full`} onClick={() => void startTrip({ actor: me.id, tripId: t.id }).then(setOut)}>Salí hacia el campo</button>}
                   {t.status === 'En curso' && open !== t.id && <button className={`${button.earth} ${button.large} sm:w-full`} onClick={() => { setOpen(t.id); setF({ km: String(estKm(e)), l: '', amount: '', notes: '' }); }}>Volví: cerrar salida</button>}
                   {open === t.id && (
                     <form className="grid gap-4 rounded-2xl bg-bone/80 p-4" onSubmit={(ev) => { ev.preventDefault(); submit(t); }}>

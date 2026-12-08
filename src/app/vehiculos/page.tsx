@@ -32,7 +32,7 @@ export default function Vehiculos() {
               </div>
               {me.role === 'admin' && (
                 <div className="mt-5 rounded-2xl bg-bone/70 p-4"><label className={label} htmlFor={`st-${v.id}`}>Cambiar estado</label>
-                  <select id={`st-${v.id}`} className={input} value={v.status} onChange={(e) => setOut(saveVehicle({ actor: me.id, vehicle: { ...v, status: e.target.value as VehicleStatus } }))}>
+                  <select id={`st-${v.id}`} className={input} value={v.status} onChange={(e) => void saveVehicle({ actor: me.id, vehicle: { ...v, status: e.target.value as VehicleStatus } }).then(setOut)}>
                     {(['Disponible', 'En taller', 'Fuera de servicio'] as VehicleStatus[]).map((x) => <option key={x}>{x}</option>)}</select>
                   <p className="mt-2 text-sm leading-6 text-ink/75">Si lo sacás de servicio, sus reservas futuras pasan a En revisión.</p>
                 </div>)}

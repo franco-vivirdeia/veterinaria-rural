@@ -57,7 +57,7 @@ begin
 
   select coalesce(array_agg(k order by k), '{}') into kinds from unnest(tk.equip) k;
   select coalesce(array_agg(kind order by kind), '{}') into have from equipment where id = any (coalesce(p_equip, '{}'));
-  if kinds <> have then r := r || 'Los equipos elegidos no son los que pide la tarea.'; end if;
+  if kinds <> have then r := r || 'Los equipos elegidos no son los que pide la tarea.'::text; end if;
   for q in select * from equipment where id = any (coalesce(p_equip, '{}')) loop
     if q.status <> 'Apto' then r := r || (q.name || ' no está apto (' || q.status || ').'); end if;
     if q.kind = 'cepo' and v.traction = '4x2' then r := r || ('El cepo portátil solo viaja en 4x4 y ' || v.name || ' es 4x2.'); end if;
@@ -114,7 +114,7 @@ begin
     problems := public.trip_problems(p_vehicle, p_est, p_task, p_start, p_hours, p_equip, p_displace);
     if p_displace is not null and cardinality(p_displace) > 0 then
       select count(*) into n from trips where id = any (p_displace) and status = 'Confirmada' and priority > p_priority;
-      if n <> cardinality(p_displace) then problems := problems || 'Solo se pueden desplazar salidas Confirmadas de menor prioridad.'; end if;
+      if n <> cardinality(p_displace) then problems := problems || 'Solo se pueden desplazar salidas Confirmadas de menor prioridad.'::text; end if;
     end if;
   end if;
   if problems is not null and cardinality(problems) > 0 then

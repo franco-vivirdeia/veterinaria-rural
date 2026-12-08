@@ -12,7 +12,7 @@ export default function Excepciones() {
   const [reason, setReason] = useState<Record<string, string>>({});
   const list = exceptions(s);
   const go = (ex: Exc, action: 'vehiculo' | 'veterinario' | 'mantener' | 'reprogramar', target?: string) =>
-    setOut(resolveException({ actor: me.id, ex, action, target, reason: reason[ex.key] ?? '' }));
+    void resolveException({ actor: me.id, ex, action, target, reason: reason[ex.key] ?? '' }).then(setOut);
   return (
     <AppPage title="Revisión de excepciones" description="Conflictos por bloqueo, ausencia, mantenimiento o cambio de demanda. Cada decisión queda registrada con quién, por qué y qué cambió.">
       <RoleGate roles={['admin', 'mostrador']} what="La revisión de excepciones">

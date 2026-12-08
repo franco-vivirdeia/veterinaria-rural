@@ -61,7 +61,7 @@ export default function CierreMensual() {
         </div>
         {adjs.length > 0 && <Card title="Ajustes vinculados al cierre" tone="warn">
           <ul className="grid gap-3">{adjs.map((a) => <li key={a.id} className={`${tile} bg-white text-base leading-7`}><Badge tone={a.status === 'pendiente' ? 'warn' : a.status === 'aplicado' ? 'ok' : 'neutral'}>{a.status}</Badge> {veh(s, a.vehicleId)!.name} · {money(a.amount)} · {a.reason} <span className="text-sm text-ink/75">(propuesto por {person(s, a.createdBy)?.name})</span>
-            {a.status === 'pendiente' && <div className="mt-3 grid grid-cols-2 gap-2 sm:flex"><button className={button.primary} onClick={() => setOut(resolveAdjustment({ actor: me.id, id: a.id, apply: true }))}>Aplicar ajuste</button><button className={button.secondary} onClick={() => setOut(resolveAdjustment({ actor: me.id, id: a.id, apply: false }))}>Rechazar</button></div>}</li>)}</ul>
+            {a.status === 'pendiente' && <div className="mt-3 grid grid-cols-2 gap-2 sm:flex"><button className={button.primary} onClick={() => void resolveAdjustment({ actor: me.id, adjId: a.id, apply: true }).then(setOut)}>Aplicar ajuste</button><button className={button.secondary} onClick={() => void resolveAdjustment({ actor: me.id, adjId: a.id, apply: false }).then(setOut)}>Rechazar</button></div>}</li>)}</ul>
           <p className="mt-3 text-sm text-ink/75">El cierre no se reescribe: un ajuste es un movimiento aparte, vinculado al cierre.</p></Card>}
         <Card title="Tres casos de control del cobro" tone="plain">
           <ul className="grid gap-2 text-base">{cases.map((c) => <li key={c.n} className={`${tile} flex flex-wrap items-center justify-between gap-2`}><span className="min-w-0">{c.n}</span><b className="text-brand">{money(charge(c.km, c.u, at(`2026-12-08T${String(c.h).padStart(2, '0')}:00`), s.config))}</b></li>)}</ul>
@@ -81,7 +81,7 @@ function ConfigCard() {
   const fields: [keyof Config, string][] = [['pricePerKm', 'Tarifa por km ($)'], ['minCharge', 'Mínimo por salida ($)'], ['nightSurcharge', 'Recargo nocturno (0,30 = 30 %)'], ['fuelPrice', 'Precio del litro ($)'], ['rainHours', 'Horas de bloqueo por lluvia'], ['warnPct', 'Aviso de mantenimiento (% restante)']];
   return (
     <Card title="Configuración (la edita Administración)" tone="plain">
-      <form className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3" onSubmit={(e) => { e.preventDefault(); setOut(saveConfig({ actor: me.id, config: c })); }}>
+      <form className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3" onSubmit={(e) => { e.preventDefault(); void saveConfig({ actor: me.id, config: c }).then(setOut); }}>
         {fields.map(([k, l]) => <div key={k}><label className={label} htmlFor={`cfg-${k}`}>{l}</label><input id={`cfg-${k}`} className={input} inputMode="decimal" value={c[k]} onChange={(e) => setC({ ...c, [k]: Number(e.target.value.replace(',', '.')) || 0 })} /></div>)}
         <div className="flex items-end"><button className={`${button.primary} w-full`}>Guardar configuración</button></div>
       </form>

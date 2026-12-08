@@ -10,6 +10,7 @@
     "npm": ">=10"
   },
   "scripts": {
+    "test": "vitest run",
     "predev": "node scripts/stop-dev.mjs",
     "dev": "tsx scripts/migrate.ts --dev-server && TOTALUM_USAGE_ENV=dev NEXT_TELEMETRY_DISABLED=1 next dev -p ${PORT:-3100}",
     "build": "NEXT_TELEMETRY_DISABLED=1 next build",

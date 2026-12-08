@@ -18,7 +18,7 @@ export default function Establecimientos() {
       <RoleGate roles={['admin', 'mostrador']} what="Establecimientos">
         {f && (
           <Card title={s.establishments.some((x) => x.id === f.id) ? `Editar ${f.name}` : 'Campo nuevo'} tone="earth">
-            <form className="grid gap-4 sm:grid-cols-2" onSubmit={(e) => { e.preventDefault(); const r = saveEstablishment({ actor: me.id, e: { ...f, producer: f.producer || `Productor ${f.name}` } }); setOut(r); if (r.ok) setF(null); }}>
+            <form className="grid gap-4 sm:grid-cols-2" onSubmit={(e) => { e.preventDefault(); void saveEstablishment({ actor: me.id, e: { ...f, producer: f.producer || `Productor ${f.name}` } }).then((r) => { setOut(r); if (r.ok) setF(null); }); }}>
               <div><label className={label} htmlFor="n">Nombre</label><input id="n" className={input} value={f.name} onChange={(e) => set('name', e.target.value)} /></div>
               <div><label className={label} htmlFor="p">Partido</label><input id="p" className={input} value={f.partido} onChange={(e) => set('partido', e.target.value)} /></div>
               <div><label className={label} htmlFor="k">Distancia (km)</label><input id="k" className={input} inputMode="numeric" value={f.km} onChange={(e) => set('km', Number(e.target.value) || 0)} /></div>

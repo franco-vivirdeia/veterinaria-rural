@@ -2,7 +2,7 @@
 // Lectura y escritura de la flota en la base. Convierte entre filas (snake_case) y el estado de la app.
 import { at, dayKey } from './engine';
 import { sb } from './supabase';
-import type { Person, State } from './types';
+import type { State } from './types';
 
 const ms = (v: string | null | undefined) => (v ? Date.parse(v) : undefined);
 const iso = (n: number | undefined) => (n == null ? null : new Date(n).toISOString());
@@ -86,77 +86,29 @@ export async function loadAll(): Promise<State> {
   return s;
 }
 
-// ---------- Escritura ----------
-type Spec = { key: keyof State; table: string; row: (r: any) => Row | null; adminOnly?: boolean; pk?: string };
+// ---------- Datos de ejemplo ----------
+// El cliente no escribe tablas: todo cambio pasa por funciones de la base. Esto solo arma las filas de ejemplo
+// (con los nombres de columnas de la base) que recibe la función load_demo_data.
 const uuid = (v: string) => (v ? v : null);
-const specs: Spec[][] = [
-  [{ key: 'vehicles', table: 'vehicles', row: (v) => ({ id: v.id, name: v.name, plate: v.plate, model: v.model, traction: v.traction, km: v.km, l100: v.l100, fixed_equip: v.fixedEquip, status: v.status, allowed_roads: v.allowedRoads, workshop_until: iso(v.workshopUntil), status_note: v.statusNote ?? null }) }],
-  [
-    { key: 'vehicles', table: 'vehicle_costs', adminOnly: true, pk: 'vehicle_id', row: (v) => ({ vehicle_id: v.id, daily: v.daily }) },
-    { key: 'maintenances', table: 'maintenances', row: (m) => ({ id: m.id, vehicle_id: m.vehicleId, type: m.type, interval_km: m.intervalKm ?? null, due_km: m.dueKm ?? null, interval_days: m.intervalDays ?? null, due_date: m.dueDate ? dayKey(m.dueDate) : null }) },
-    { key: 'maintLogs', table: 'maintenance_logs', row: (l) => ({ id: l.id, vehicle_id: l.vehicleId, type: l.type, done_at: dayKey(l.date), km: l.km, cost: l.cost }) },
-    { key: 'equipment', table: 'equipment', row: (q) => ({ id: q.id, name: q.name, kind: q.kind, status: q.status, only_4x4: !!q.only4x4, note: q.note ?? null }) },
-    { key: 'establishments', table: 'establishments', row: (e) => ({ id: e.id, name: e.name, partido: e.partido, km: e.km, road: e.road, producer: e.producer }) },
-    { key: 'rains', table: 'rains', row: (r) => ({ id: r.id, partido: r.partido, at: iso(r.at), mm: r.mm, actor: uuid(r.actor) }) },
-    { key: 'absences', table: 'absences', row: (a) => ({ id: a.id, vet_id: a.vetId, from_at: iso(a.from), to_at: iso(a.to), reason: a.reason }) },
-  ],
-  [{ key: 'trips', table: 'trips', row: (t) => ({
-    id: t.id, vet_id: t.vetId, est_id: t.estId, task_id: t.taskId, start_at: iso(t.start), hours: t.hours, priority: t.priority, urgent: t.urgent,
-    vehicle_id: t.vehicleId, equip_ids: t.equipIds, status: t.status, reason: t.reason ?? null, prev_vehicle_id: t.prevVehicleId ?? null,
-    real_km: t.realKm ?? null, fuel_l: t.fuelL ?? null, notes: t.notes ?? null, created_by: uuid(t.createdBy), command_id: t.commandId ?? null,
-    ...(extraCols ? { fuel_amount: t.fuelAmount ?? null, demand_note: t.demandNote ?? null } : {}),
-  }) }],
-  [
-    { key: 'trips', table: 'trip_billing', pk: 'trip_id', row: (t) => (t.frozen ? { trip_id: t.id, km: t.frozen.km, charge: t.frozen.charge, cost: t.frozen.cost, fuel_cost: t.frozen.fuelCost, fixed_cost: t.frozen.fixedCost, price_per_km: t.frozen.pricePerKm, min_charge: t.frozen.minCharge, night_surcharge: t.frozen.nightSurcharge, fuel_price: t.frozen.fuelPrice } : null) },
-    { key: 'transfers', table: 'equipment_transfers', row: (t) => ({ id: t.id, equip_id: t.equipId, from_vehicle_id: t.fromVehicleId, to_vehicle_id: t.toVehicleId, at: iso(t.at), status: t.status, reason: t.reason ?? null, actor: uuid(t.actor), command_id: t.commandId || null }) },
-    { key: 'closures', table: 'closures', row: (c) => ({ id: c.id, month: c.month, closed_at: iso(c.closedAt), by: uuid(c.by), command_id: c.commandId || null }) },
-    { key: 'proposals', table: 'proposals', row: (p) => ({ id: p.id, name: p.name, base_rev: p.baseRev, base_date: iso(p.baseDate), base_trip_id: p.baseTripId || null, changes: p.changes, reason: p.reason, created_by: uuid(p.createdBy), status: p.status, decided_by: uuid(p.decidedBy ?? ''), decision_reason: p.decisionReason ?? null, decided_at: iso(p.decidedAt) }) },
-    { key: 'decisions', table: 'decisions', row: (d) => ({ id: d.id, exception_key: d.exceptionKey, trip_id: d.tripId || null, actor: uuid(d.actor), reason: d.reason, change: d.change, at: iso(d.at) }) },
-  ],
-  [{ key: 'adjustments', table: 'adjustments', row: (a) => ({ id: a.id, closure_id: a.closureId, vehicle_id: a.vehicleId, amount: a.amount, reason: a.reason, status: a.status, created_by: uuid(a.createdBy) }) }],
-  [{ key: 'commands', table: 'commands', row: (c) => ({ id: c.id, type: c.type, entity: c.entity, actor: uuid(c.actor), at: iso(c.at), expected_rev: c.expectedRev, payload: safeJson(c.payload), hash: c.hash, status: c.status, rev: c.rev, message: c.message }) }],
-  [{ key: 'events', table: 'domain_events', row: (e) => ({ id: e.id, command_id: e.commandId || null, entity: e.entity, entity_id: e.entityId, from_state: e.from, to_state: e.to, effect: e.effect, reason: e.reason ?? null, at: iso(e.at) }) }],
-];
 function safeJson(s: string) { try { return JSON.parse(s); } catch { return { raw: s }; } }
 
-/** Escribe en la base lo que cambió entre `prev` y `next`. Devuelve un mensaje si algo no se pudo guardar. */
-export async function persist(prev: State, next: State, actor: Person): Promise<string | null> {
-  const c = sb();
-  if (!c) return 'Sin conexión con la base de datos.';
-  const errors: string[] = [];
-  for (const stage of specs) {
-    await Promise.all(stage.map(async (sp) => {
-      if (sp.adminOnly && actor.role !== 'admin') return;
-      const before = new Map((prev[sp.key] as any[]).map((r) => [r.id, JSON.stringify(r)]));
-      const list = next[sp.key] as any[];
-      const isNew = (r: any) => !before.has(r.id);
-      const changedRows = list.filter((r) => isNew(r) || before.get(r.id) !== JSON.stringify(r));
-      const pk = sp.pk ?? 'id';
-      const inserts: Row[] = [];
-      const updates: Row[] = [];
-      for (const r of changedRows) {
-        const row = sp.row(r);
-        if (!row) continue;
-        const exists = before.has(r.id) && !(sp.table === 'trip_billing' && !JSON.parse(before.get(r.id)!).frozen);
-        (exists ? updates : inserts).push(row);
-      }
-      if (inserts.length) {
-        const { error } = await c.from(sp.table).insert(inserts);
-        if (error) errors.push(`${sp.table}: ${error.message}`);
-      }
-      await Promise.all(updates.map(async (row) => {
-        const { error } = await c.from(sp.table).update(row).eq(pk, row[pk]);
-        // Un veterinario no puede tocar salidas ajenas (p. ej. las que se revalidan): se ignora ese caso.
-        if (error && !(sp.table === 'trips' && actor.role === 'vet' && row.vet_id !== actor.id)) errors.push(`${sp.table}: ${error.message}`);
-      }));
-    }));
-    if (errors.length) break;
-  }
-  if (!errors.length && next.config !== prev.config && actor.role === 'admin') {
-    const k = next.config;
-    const { error } = await c.from('config').update({ price_per_km: k.pricePerKm, min_charge: k.minCharge, night_surcharge: k.nightSurcharge, fuel_price: k.fuelPrice, rain_hours: k.rainHours, warn_pct: k.warnPct, speed_asphalt: k.speedAsphalt, speed_dirt: k.speedDirt, night_from: k.nightFrom, night_to: k.nightTo }).eq('id', 1);
-    if (error) errors.push(`config: ${error.message}`);
-  }
-  if (!errors.length && next.rev !== prev.rev) await c.rpc('bump_rev'); // best-effort: needs supabase/etapa3.sql
-  return errors.length ? errors[0] : null;
+export function demoRows(next: State): Record<string, Row[]> {
+  return {
+    maintenance_logs: next.maintLogs.map((l) => ({ id: l.id, vehicle_id: l.vehicleId, type: l.type, done_at: dayKey(l.date), km: l.km, cost: l.cost })),
+    rains: next.rains.map((r) => ({ id: r.id, partido: r.partido, at: iso(r.at), mm: r.mm, actor: uuid(r.actor) })),
+    absences: next.absences.map((a) => ({ id: a.id, vet_id: a.vetId, from_at: iso(a.from), to_at: iso(a.to), reason: a.reason })),
+    trips: next.trips.map((t) => ({
+      id: t.id, vet_id: t.vetId, est_id: t.estId, task_id: t.taskId, start_at: iso(t.start), hours: t.hours, priority: t.priority, urgent: t.urgent,
+      vehicle_id: t.vehicleId, equip_ids: t.equipIds, status: t.status, reason: t.reason ?? null, prev_vehicle_id: t.prevVehicleId ?? null,
+      real_km: t.realKm ?? null, fuel_l: t.fuelL ?? null, notes: t.notes ?? null, created_by: uuid(t.createdBy), command_id: t.commandId ?? null,
+      fuel_amount: t.fuelAmount ?? null, demand_note: t.demandNote ?? null,
+    })),
+    trip_billing: next.trips.filter((t) => t.frozen).map((t) => ({ trip_id: t.id, km: t.frozen!.km, charge: t.frozen!.charge, cost: t.frozen!.cost, fuel_cost: t.frozen!.fuelCost, fixed_cost: t.frozen!.fixedCost, price_per_km: t.frozen!.pricePerKm, min_charge: t.frozen!.minCharge, night_surcharge: t.frozen!.nightSurcharge, fuel_price: t.frozen!.fuelPrice })),
+    proposals: next.proposals.map((p) => ({ id: p.id, name: p.name, base_rev: p.baseRev, base_date: iso(p.baseDate), base_trip_id: p.baseTripId || null, changes: p.changes, reason: p.reason, created_by: uuid(p.createdBy), status: p.status, decided_by: uuid(p.decidedBy ?? ''), decision_reason: p.decisionReason ?? null, decided_at: iso(p.decidedAt) })),
+    decisions: next.decisions.map((d) => ({ id: d.id, exception_key: d.exceptionKey, trip_id: d.tripId || null, actor: uuid(d.actor), reason: d.reason, change: d.change, at: iso(d.at) })),
+    commands: next.commands.map((c) => ({ id: c.id, type: c.type, entity: c.entity, actor: uuid(c.actor), at: iso(c.at), expected_rev: c.expectedRev, payload: safeJson(c.payload), hash: c.hash, status: c.status, rev: c.rev, message: c.message })),
+    domain_events: next.events.map((e) => ({ id: e.id, command_id: e.commandId || null, entity: e.entity, entity_id: e.entityId, from_state: e.from, to_state: e.to, effect: e.effect, reason: e.reason ?? null, at: iso(e.at) })),
+    closures: next.closures.map((c) => ({ id: c.id, month: c.month, closed_at: iso(c.closedAt), by: uuid(c.by), command_id: c.commandId || null })),
+    adjustments: next.adjustments.map((a) => ({ id: a.id, closure_id: a.closureId, vehicle_id: a.vehicleId, amount: a.amount, reason: a.reason, status: a.status, created_by: uuid(a.createdBy) })),
+  };
 }
