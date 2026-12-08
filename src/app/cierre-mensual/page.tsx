@@ -57,7 +57,7 @@ export default function CierreMensual() {
         </Card>
         <div className="grid gap-3 sm:flex sm:flex-wrap">
           <button className={button.secondary} onClick={csv} disabled={rows.length === 0}>Exportar CSV</button>
-          {!closure && <button className={button.danger} onClick={() => { if (window.confirm('¿Cerrar el mes? Queda en solo lectura.')) setOut(closeMonth({ actor: me.id, month })); }}>Cerrar el mes</button>}
+          {!closure && <button className={button.danger} onClick={() => { if (window.confirm('¿Cerrar el mes? Queda en solo lectura.')) void closeMonth({ actor: me.id, month }).then(setOut); }}>Cerrar el mes</button>}
         </div>
         {adjs.length > 0 && <Card title="Ajustes vinculados al cierre" tone="warn">
           <ul className="grid gap-3">{adjs.map((a) => <li key={a.id} className={`${tile} bg-white text-base leading-7`}><Badge tone={a.status === 'pendiente' ? 'warn' : a.status === 'aplicado' ? 'ok' : 'neutral'}>{a.status}</Badge> {veh(s, a.vehicleId)!.name} · {money(a.amount)} · {a.reason} <span className="text-sm text-ink/75">(propuesto por {person(s, a.createdBy)?.name})</span>

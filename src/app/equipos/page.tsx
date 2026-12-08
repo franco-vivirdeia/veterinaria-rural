@@ -31,7 +31,7 @@ export default function Equipos() {
                   <select id={`e${q.id}`} className={input} value={q.status} onChange={(e) => setOut(setEquipStatus({ actor: me.id, id: q.id, status: e.target.value as EquipStatus }))}>
                     {['Apto', 'En revisión', 'Fuera de servicio'].map((x) => <option key={x}>{x}</option>)}</select></div>)}
               {canMove && (
-                <form className="mt-5 grid gap-3 rounded-2xl bg-bone/70 p-4" onSubmit={(e) => { e.preventDefault(); setOut(transferEquip({ actor: me.id, equipId: q.id, toVehicleId: tr, day: Date.parse(`${day}T00:00:00-03:00`) })); }}>
+                <form className="mt-5 grid gap-3 rounded-2xl bg-bone/70 p-4" onSubmit={(e) => { e.preventDefault(); void transferEquip({ actor: me.id, equipId: q.id, toVehicleId: tr, day: Date.parse(`${day}T00:00:00-03:00`) }).then(setOut); }}>
                   <label className={label} htmlFor={`t${q.id}`}>Trasladar a otra camioneta</label>
                   <select id={`t${q.id}`} className={input} value={tr} onChange={(e) => setTo({ ...to, [q.id]: e.target.value })}>{s.vehicles.map((v) => <option key={v.id} value={v.id}>{v.name} ({v.traction})</option>)}</select>
                   <button className={`${button.secondary} bg-white`}>Trasladar</button>

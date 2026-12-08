@@ -212,21 +212,37 @@ export function startTrip(a: { actor: string; id: string }) {
   });
 }
 
+/** Llama a una función de la base que valida y guarda todo en una sola operación (etapa 5), y vuelve a leer los datos. */
+async function rpcCommand(fn: string, args: Record<string, unknown>, cmd: { id?: string; payload: unknown }): Promise<Out> {
+  const c = sb();
+  if (!c) return { ok: false, message: 'Sin conexión con la base de datos.' };
+  const hash = hashOf(cmd.payload);
+  const id = cmd.id ?? `cmd-${hash}-${Math.floor(Date.now() / 60_000)}`;
+  const { data, error } = await c.rpc(fn, { p_cmd: id, p_hash: hash, ...args, ...(fn === 'transfer_equip' ? {} : { p_now: new Date(NOW).toISOString() }) });
+  if (error) {
+    console.error(`${fn}:`, error.message);
+    const missing = /could not find|does not exist|schema cache/i.test(error.message);
+    return { ok: false, message: missing ? 'Falta correr supabase/etapa5.sql en la base: todavía no se puede hacer esto.' : `No se pudo guardar: ${error.message}.` };
+  }
+  const r = data as { ok: boolean; message: string; replay?: boolean; problems?: string[] };
+  await refresh();
+  return { ok: r.ok, message: r.message, replay: r.replay, reasons: r.problems?.map((text) => ({ code: 'plan', text })) };
+}
+
 export function closeTrip(a: { id?: string; actor: string; tripId: string; realKm: number; fuelL: number; fuelAmount: number; notes: string }) {
-  return command({ id: a.id, type: 'cerrar-salida', entity: 'Salida', actor: a.actor, payload: a }, (s) => {
-    const t = s.trips.find((x) => x.id === a.tripId);
-    if (!t) return { ok: false, message: 'La salida no existe.' };
-    if (t.vetId !== a.actor && !can(s, a.actor, ['admin'])) return { ok: false, message: 'Solo podés cerrar tus propias salidas.' };
-    if (monthClosed(s, monthKey(t.start))) return { ok: false, message: 'Ese mes está cerrado: es de solo lectura.' };
-    if (t.status !== 'En curso') return { ok: false, message: 'Primero la salida tiene que estar En curso.' };
-    if (!(a.realKm > 0)) return { ok: false, message: 'Cargá los kilómetros reales (más de 0).' };
-    const closed: Trip = { ...t, status: 'Cerrada', realKm: a.realKm, fuelL: a.fuelL, fuelAmount: a.fuelAmount, notes: a.notes };
-    closed.frozen = freeze(s, closed, a.realKm);
-    let next: State = { ...s, trips: s.trips.map((x) => (x.id === t.id ? closed : x)), vehicles: s.vehicles.map((v) => (v.id === t.vehicleId ? { ...v, km: v.km + a.realKm } : v)) };
-    next = revalidate(next, t.vehicleId!);
-    return { ok: true, message: `Salida ${t.id} cerrada: ${a.realKm} km. ${veh(next, t.vehicleId)!.name} ahora tiene ${(veh(s, t.vehicleId)!.km + a.realKm).toLocaleString('es-AR')} km.`, next, data: closed,
-      events: [{ entity: 'Salida', entityId: t.id, from: 'En curso', to: 'Cerrada', effect: `+${a.realKm} km al vehículo; traslado ${closed.frozen.charge}` }] };
-  });
+  return rpcCommand('close_trip', { p_trip: a.tripId, p_km: a.realKm, p_fuel_l: a.fuelL, p_fuel_amount: a.fuelAmount, p_notes: a.notes }, { id: a.id, payload: a });
+}
+export function transferEquip(a: { id?: string; actor: string; equipId: string; toVehicleId: string; day: number }) {
+  return rpcCommand('transfer_equip', { p_equip: a.equipId, p_to: a.toVehicleId, p_day: new Date(a.day).toISOString() }, { id: a.id, payload: a });
+}
+export function closeMonth(a: { actor: string; month: string }) {
+  return rpcCommand('close_month', { p_month: a.month }, { id: `cierre-${a.month}`, payload: a });
+}
+export function applyProposal(a: { id?: string; actor: string; proposalId: string; expectedRev: number; reason: string }) {
+  return rpcCommand('apply_plan', { p_expected_rev: a.expectedRev, p_proposal: a.proposalId, p_reason: a.reason }, { id: a.id, payload: a });
+}
+export function rejectProposal(a: { actor: string; proposalId: string; reason: string }) {
+  return rpcCommand('reject_plan', { p_proposal: a.proposalId, p_reason: a.reason }, { payload: a });
 }
 
 export function addRain(a: { actor: string; partido: string; mm: number }) {
@@ -282,36 +298,7 @@ export function equipLocation(s: State, equipId: string) {
   return done ? done.toVehicleId : null;
 }
 
-export function transferEquip(a: { id?: string; actor: string; equipId: string; toVehicleId: string; day: number }) {
-  return command({ id: a.id, type: 'trasladar-equipo', entity: 'Equipo', actor: a.actor, payload: a }, (s) => {
-    if (!can(s, a.actor, ['admin', 'mostrador'])) return NO('trasladar equipos');
-    const q = s.equipment.find((x) => x.id === a.equipId)!;
-    const to = veh(s, a.toVehicleId)!;
-    const from = equipLocation(s, q.id);
-    const tid = uid('tr');
-    const fail = (reason: string) => ({ ok: false, message: `Traslado fallido: ${reason} ${q.name} se queda en ${from ? veh(s, from)!.name : 'el local'}.`,
-      next: { ...s, transfers: [...s.transfers, { id: tid, equipId: q.id, fromVehicleId: from, toVehicleId: a.toVehicleId, at: a.day, status: 'Fallido' as const, reason, actor: a.actor, commandId: a.id ?? '' }] } });
-    if (q.status !== 'Apto') return fail(`${q.name} está ${q.status}.`);
-    if (q.only4x4 && to.traction === '4x2') return fail('el cepo portátil solo viaja en 4x4.');
-    const day0 = a.day, day1 = a.day + 24 * H;
-    const hold = s.trips.find((t) => t.equipIds.includes(q.id) && ACTIVE.includes(t.status) && t.vehicleId !== a.toVehicleId && t.start >= day0 && t.start < day1);
-    if (hold) return fail(`${q.name} está asignado a la salida ${hold.id} en ${veh(s, hold.vehicleId)!.name} ese día.`);
-    return { ok: true, message: `${q.name} viaja en ${to.name}. Un solo lugar a la vez: no se duplicó inventario.`,
-      next: { ...s, transfers: [...s.transfers, { id: tid, equipId: q.id, fromVehicleId: from, toVehicleId: a.toVehicleId, at: a.day, status: 'Completado' as const, actor: a.actor, commandId: a.id ?? '' }] },
-      events: [{ entity: 'Equipo', entityId: q.id, from: from ? veh(s, from)!.name : 'Local', to: to.name, effect: 'Traslado entre camionetas' }] };
-  });
-}
 
-export function closeMonth(a: { actor: string; month: string }) {
-  return command({ id: `cierre-${a.month}`, type: 'cierre-mensual', entity: 'Mes', actor: a.actor, payload: a }, (s) => {
-    if (!can(s, a.actor, ['admin'])) return NO('cerrar el mes');
-    if (monthClosed(s, a.month)) return { ok: false, message: 'Ese mes ya está cerrado.' };
-    const open = s.trips.filter((t) => monthKey(t.start) === a.month && ['En curso', 'Confirmada', 'Pedida'].includes(t.status) && t.start < NOW);
-    if (open.length) return { ok: false, message: `Quedan ${open.length} salidas sin cerrar (${open.map((t) => t.id).join(', ')}).` };
-    return { ok: true, message: `Mes ${a.month} cerrado: solo lectura.`, next: { ...s, closures: [...s.closures, { id: uid('c'), month: a.month, closedAt: NOW, by: a.actor, commandId: `cierre-${a.month}` }] },
-      events: [{ entity: 'Mes', entityId: a.month, from: 'Abierto', to: 'Cerrado', effect: 'Costos y cobros congelados' }] };
-  });
-}
 
 export function resolveAdjustment(a: { actor: string; id: string; apply: boolean }) {
   return command({ type: 'ajuste-cierre', entity: 'Ajuste', actor: a.actor, payload: a }, (s) => {
@@ -359,27 +346,6 @@ export function simulate(s: State, p: Proposal) {
   return { conflicts, before, after, total, trips };
 }
 
-export function applyProposal(a: { id?: string; actor: string; proposalId: string; expectedRev: number; reason: string }) {
-  return command({ id: a.id, type: 'aplicar-plan', entity: 'Propuesta', actor: a.actor, expectedRev: a.expectedRev, payload: a }, (s) => {
-    if (!can(s, a.actor, ['admin', 'mostrador'])) return NO('aplicar planes');
-    const p = s.proposals.find((x) => x.id === a.proposalId);
-    if (!p || p.status !== 'pendiente') return { ok: false, message: 'La propuesta ya fue resuelta.' };
-    if (!a.reason.trim()) return { ok: false, message: 'Escribí el motivo de la decisión.' };
-    const sim = simulate(s, p);
-    if (sim.conflicts.length) return { ok: false, message: 'No se aplica: la validación final encontró conflictos. La agenda sigue igual.', reasons: sim.conflicts.flatMap((c) => c.texts.map((text) => ({ code: 'plan', text: `${c.tripId}: ${text}` }))) };
-    const ids = new Set(p.changes.map((c) => c.tripId));
-    const trips = sim.trips.map((t) => (ids.has(t.id) && t.status === 'En revisión' ? t : t));
-    return { ok: true, message: `Plan ${p.id} aplicado.`, next: { ...s, trips, proposals: s.proposals.map((x) => (x.id === p.id ? { ...x, status: 'aplicada', decidedBy: a.actor, decisionReason: a.reason, decidedAt: NOW } : x)) },
-      events: p.changes.map((c) => ({ entity: 'Salida', entityId: c.tripId, from: 'Plan activo', to: `Plan ${p.id}`, effect: `Cambio de ${c.newStart ? 'horario' : 'vehículo'}`, reason: a.reason })) };
-  });
-}
-export function rejectProposal(a: { actor: string; proposalId: string; reason: string }) {
-  return command({ type: 'rechazar-plan', entity: 'Propuesta', actor: a.actor, payload: a }, (s) => {
-    if (!can(s, a.actor, ['admin', 'mostrador'])) return NO('rechazar planes');
-    if (!a.reason.trim()) return { ok: false, message: 'Escribí el motivo del rechazo.' };
-    return { ok: true, message: 'Propuesta rechazada.', next: { ...s, proposals: s.proposals.map((x) => (x.id === a.proposalId ? { ...x, status: 'rechazada', decidedBy: a.actor, decisionReason: a.reason, decidedAt: NOW } : x)) } };
-  });
-}
 
 // ---------- Excepciones ----------
 export type Exc = { key: string; tripId: string; type: 'bloqueo' | 'ausencia' | 'mantenimiento' | 'cambio de demanda'; cause: string; vehicleIds: string[]; vehicleAlts: string[]; vetAlts: string[] };

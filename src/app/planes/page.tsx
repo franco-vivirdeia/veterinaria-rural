@@ -46,8 +46,8 @@ export default function Planes() {
             <label className={label} htmlFor="mot">Motivo (queda registrado con tu nombre)</label>
             <input id="mot" className={input} value={reason} onChange={(e) => setReason(e.target.value)} />
             <div className="mt-4 grid gap-3 sm:flex">
-              <button className={button.primary} onClick={() => setOut(applyProposal({ actor: me.id, proposalId: p.id, expectedRev: p.baseRev, reason }))}>Aplicar plan</button>
-              <button className={button.danger} onClick={() => setOut(rejectProposal({ actor: me.id, proposalId: p.id, reason }))}>Rechazar propuesta</button>
+              <button className={button.primary} onClick={() => void applyProposal({ actor: me.id, proposalId: p.id, expectedRev: p.baseRev, reason }).then(setOut)}>Aplicar plan</button>
+              <button className={button.danger} onClick={() => void rejectProposal({ actor: me.id, proposalId: p.id, reason }).then(setOut)}>Rechazar propuesta</button>
             </div>
           </Card>)}
         <Result out={out} onReload={() => setOut(null)} />

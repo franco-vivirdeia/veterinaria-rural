@@ -17,8 +17,8 @@ export default function MisSalidas() {
   const [out, setOut] = useState<Out | null>(null);
   const week = mondayOf(NOW);
   const mine = s.trips.filter((t) => t.vetId === owner && t.start >= week && t.start < week + 7 * 24 * H).sort((a, b) => a.start - b.start);
-  const submit = (t: Trip) => {
-    const r = closeTrip({ actor: me.id, tripId: t.id, realKm: Number(f.km), fuelL: Number(f.l) || 0, fuelAmount: Number(f.amount) || 0, notes: f.notes });
+  const submit = async (t: Trip) => {
+    const r = await closeTrip({ actor: me.id, tripId: t.id, realKm: Number(f.km), fuelL: Number(f.l) || 0, fuelAmount: Number(f.amount) || 0, notes: f.notes });
     setOut(r);
     if (r.ok) setOpen(null);
   };

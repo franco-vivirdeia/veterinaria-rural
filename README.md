@@ -63,7 +63,7 @@ Valores de ejemplo de la configuración: $1.100 por km, mínimo $25.000, recargo
 ## Para el equipo técnico
 
 - Next.js, con la base y el ingreso en Supabase. La clave pública y la URL están configuradas como secretos del proyecto.
-- Scripts SQL en `supabase/`, en este orden: `schema.sql` (tablas y permisos por rol), `permisos.sql`, `etapa3.sql` (permisos de mostrador y revisión), `etapa4.sql` (funciones `trip_problems` y `reserve_trip`). Todos se pueden correr más de una vez.
+- Scripts SQL en `supabase/`, en este orden: `schema.sql` (tablas y permisos por rol), `permisos.sql`, `etapa3.sql` (permisos de mostrador y revisión), `etapa4.sql` (funciones `trip_problems` y `reserve_trip`), `etapa5.sql` (cerrar salida, traslados, aplicar y rechazar planes, cierre mensual). Todos se pueden correr más de una vez.
 - Código del motor en `src/lib/fleet/`: `engine.ts` (reglas puras), `store.ts` (estado y comandos), `db.ts` (lectura y escritura), `seed.ts` (datos de ejemplo), `supabase.ts`.
 - Reservas y urgencias pasan por la función `reserve_trip`. Cerrar salida, traslados de equipos, planes y cierre mensual aplican las reglas en la app y escriben en la base respetando los permisos por rol.
 - La fecha de la demo está fija en lunes 7 de diciembre de 2026, 09:00 (`NOW` en `engine.ts`). Para uso real hay que pasarla a la hora actual.
